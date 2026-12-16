@@ -9,12 +9,13 @@
 // file only reads those, sets the agent order (pinned agents first in each space, spaces in sidebar
 // order) and keeps which spaces have their agents folded, in localStorage `agents.folded`.
 
-import { panes, spaces, focused, layoutOptions, machines } from "herdr";
+import { panes, spaces, focused, layoutOptions, machines, shared } from "herdr";
 import { tree, labelsOf, nameUnder, helperChoices, helpersOf, kidStatus, agentRow, subRow, RANK } from "./agent-row.js";
 import { openAgentMenu } from "./agent-menu.js";
 import * as pins from "./agent-pins.js";
 import * as alias from "./alias.js";
 import { hidden as namesHidden } from "./names.js";
+import { AgentDisplay } from "./agent-display.js";
 
 const MOD = "spaces-sidebar";
 const FOLDED = "agents.folded";
@@ -82,6 +83,7 @@ export function agentOrder(groups, order) {
 export class UnderSpaces {
   constructor() {
     this.hovered = null;
+    this.display = new AgentDisplay();
     try { this.folded = new Set(JSON.parse(localStorage.getItem(FOLDED) ?? "[]")); } catch { this.folded = new Set(); }
   }
 
@@ -159,6 +161,7 @@ export class UnderSpaces {
     const hidden = this.hidden;
     const shownMore = hidden && more ? alias.label(more, a.program?.name) : more;
     const shownMachine = hidden && machine ? alias.machine(machine) : machine;
+    const display = this.display.meta(a, spaces(), shared("space.colors"));
     return agentRow(t, a, {
       unified: true,
       compactMark,
@@ -174,6 +177,8 @@ export class UnderSpaces {
       helpers,
       listed: this.listed,
       pl,
+      spaceBadge: display.space,
+      modelChip: display.model,
     });
   }
 }

@@ -214,6 +214,7 @@ export default class Spaces extends View {
     // Background work: not in a check, which would run `hc` for real and leave the host calls,
     // timers and loop stranded. What the first draw needs is set above.
     if (checking()) return;
+    if (under()) this.agentsUnder.display.start(cx);
     cx.spawn(async (cx) => {
       for (;;) {
         this.command(await nextCommand());

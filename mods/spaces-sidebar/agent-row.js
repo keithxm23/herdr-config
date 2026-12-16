@@ -185,7 +185,7 @@ function helperName(k, hidden) {
 export function agentRow(t, a, o) {
   const { name, more = null, full = false, machine = null, tip = "", when = 0, now = Date.now(), hovered = false,
     setHovered = () => {}, onMenu = () => {}, subs = [], helpers = NO_HELPERS, listed = new Map(), chip = null,
-    compactMark = false, unified = false, pl = 8, h = 30 } = o;
+    compactMark = false, unified = false, pl = 8, h = 30, spaceBadge = null, modelChip = null } = o;
   const pic = icon(a.program, 15, t.foreground);
   const idle = a.status === "idle" && !a.focused;
   const isPinned = a.pinned;
@@ -268,10 +268,15 @@ export function agentRow(t, a, o) {
     // The icon folds the helpers too, unless one needs you.
     .when(Boolean(pic), (el) => el.child(div().id(`agent-fold-${a.address}`).flex_none()
       .when(subs.length > 0 && !helpers.forced, (el) => el.on_click(toggleHelpers(a, helpers.folded))).child(pic)))
+    .when(Boolean(spaceBadge), (el) => el.child(div().flex_none().min_w(20).h(16).px(3).rounded(4).bg(spaceBadge.color)
+      .text_size(9.5).font_bold().text_color("#ffffff").flex().items_center().justify_center()
+      .tooltip(spaceBadge.tip).child(spaceBadge.label)))
     .child(h_flex().flex_1().min_w(0).items_center().gap(5)
       .child(div().min_w(0).max_w(full && more ? 112 : 200).truncate().text_color(idle ? t.muted : t.foreground)
         .when(unified && a.status === "done", (el) => el.font_semibold()).child(name))
       .when(full && Boolean(more), (el) => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`· ${more}`))))
+    .when(Boolean(modelChip), (el) => el.child(div().flex_none().max_w(52).truncate().px(4).py(1).rounded(4)
+      .bg(t.raised).text_size(9.5).font_medium().text_color(t.muted).tooltip(modelChip.tip).child(modelChip.label)))
     .when(Boolean(machine), (el) => el.child(div().text_size(10).text_color(t.dim).child(machine)))
     .when(Boolean(chip), (el) => el.child(chip))
     .when(subs.length > 0, (el) => el.child(fold(t, a, subs, helpers, listed)))

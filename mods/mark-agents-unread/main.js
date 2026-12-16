@@ -20,6 +20,7 @@ import { RANK, kidStatus, tree, icon, status, labelsOf, nameUnder, helperChoices
 import * as pins from "./agent-pins.js";
 import * as alias from "./alias.js";
 import { TaskReader, TaskView } from "./tasks.js";
+import { AgentDisplay } from "./agent-display.js";
 
 const MOD = "mark-agents-unread";
 // How long a marked agent must be missing, its machine's layout readable, before its mark goes.
@@ -96,8 +97,10 @@ export default class Agents extends View {
     // Each agent's task list (tasks.js): read from its session log, drawn under its row.
     this.tasks = new TaskReader();
     this.taskView = new TaskView();
+    this.display = new AgentDisplay();
     // Background work: not in a check, which would leave the loop and the timer stranded.
     if (checking()) return;
+    this.display.start(cx);
     cx.spawn(async (cx) => {
       for (;;) {
         this.command(await nextCommand());
@@ -385,14 +388,15 @@ export default class Agents extends View {
       // Under a space header the space goes without saying; an automatic tab number says nothing.
       // Without a space header above (priority, pinned) the row names its space.
       const full = byPriority || a.pinned;
-      const name = full ? a.space_name || label : nameUnder({ label, more }, a);
+      const display = this.display.meta(a, spaces(), shared("space.colors"));
+      const name = full ? (more || label) : nameUnder({ label, more }, a);
       // Hide names: what the row says, made up.
       const shownName = !hidden ? name : full && a.space_name ? alias.project(name) : alias.label(name, a.program?.name);
       const shownMore = hidden && more ? alias.label(more, a.program?.name) : more;
       const shownMachine = hidden && machine ? alias.machine(machine) : machine;
       return agentRow(t, a, {
         name: shownName,
-        more: shownMore,
+        more: full ? null : shownMore,
         full,
         machine: shownMachine,
         tip: [hidden ? alias.project(a.space_name || "") : a.space_name, shownMore, shownMachine].filter(Boolean).join(" · "),
@@ -406,6 +410,8 @@ export default class Agents extends View {
         listed: this.listed,
         chip: this.taskView.chip(t, a, this.tasks.get(a.address)),
         compactMark: byPriority && !a.pinned,
+        spaceBadge: display.space,
+        modelChip: display.model,
       });
     };
 
@@ -469,7 +475,7 @@ export default class Agents extends View {
       .text_size(11.5)
       .font_medium()
       .text_color(t.dim)
-      .child(h_flex().gap(6).items_center().child("Agents")
+      .child(h_flex().gap(6).items_center().tooltip("Compact badges: S1 = space; M2 = mai-code-2; CF = Copilot Fusion; G61 = GPT-6.1; C5O/C5S/C5H = Claude Opus/Sonnet/Haiku. Effort: L low, M medium, H high, X xhigh, MAX maximum; — not reported. Hover a row badge for full values.").child("Agents")
         .when(raw.length > 0, (el) => el.child(div().text_color(t.dim).opacity(0.8).child(String(raw.length))))
         .when(needs > 0, (el) => el.child(div().text_color(t.blocked).child(`${needs} ${needs === 1 ? "needs" : "need"} you`))))
       .child(h_flex()
