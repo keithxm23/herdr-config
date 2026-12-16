@@ -13,6 +13,25 @@ import { div, image, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { run, shared, setShared, layoutOptions } from "herdr";
 import { toggle as toggleUnread } from "./unread.js";
+
+function twoLineTitle(text, width = 18) {
+  const words = String(text ?? "").trim().split(/\s+/);
+  if (!words.length || !words[0]) return "";
+  const lines = ["", ""];
+  let i = 0;
+  for (; i < words.length && lines[0].length + words[i].length + (lines[0] ? 1 : 0) <= width; i++) {
+    lines[0] += `${lines[0] ? " " : ""}${words[i]}`;
+  }
+  if (!lines[0]) lines[0] = words[i++].slice(0, width);
+  for (; i < words.length && lines[1].length + words[i].length + (lines[1] ? 1 : 0) <= width - 1; i++) {
+    lines[1] += `${lines[1] ? " " : ""}${words[i]}`;
+  }
+  if (i < words.length) {
+    if (!lines[1]) lines[1] = words[i].slice(0, Math.max(1, width - 1));
+    lines[1] = `${lines[1].slice(0, width - 1)}…`;
+  }
+  return lines.filter(Boolean).join("\n");
+}
 import * as pins from "./agent-pins.js";
 import * as alias from "./alias.js";
 
@@ -272,8 +291,10 @@ export function agentRow(t, a, o) {
       .text_size(9.5).font_bold().text_color("#ffffff").flex().items_center().justify_center()
       .tooltip(spaceBadge.tip).child(spaceBadge.label)))
     .child(h_flex().flex_1().min_w(0).items_center().gap(5)
-      .child(div().min_w(0).max_w(full && more ? 112 : 200).truncate().text_color(idle ? t.muted : t.foreground)
-        .when(unified && a.status === "done", (el) => el.font_semibold()).child(name))
+      .child(div().min_w(0).max_w(full && more ? 112 : 200).max_h(21).overflow_hidden().whitespace_normal()
+        .text_size(9).line_height("10px").text_color(idle ? t.muted : t.foreground)
+        .tooltip(String(name ?? ""))
+        .when(unified && a.status === "done", (el) => el.font_semibold()).child(twoLineTitle(name)))
       .when(full && Boolean(more), (el) => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`· ${more}`))))
     .when(Boolean(modelChip), (el) => el.child(div().flex_none().max_w(52).truncate().px(4).py(1).rounded(4)
       .bg(t.raised).text_size(9.5).font_medium().text_color(t.muted).tooltip(modelChip.tip).child(modelChip.label)))
