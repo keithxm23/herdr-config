@@ -64,15 +64,17 @@ details.
 ### Session Archive
 
 - A dedicated **Archive** space contains a searchable Session Archive browser for completed work.
-- The browser indexes the full local Copilot session database, enriches recent entries with Copilot
-  CLI metadata, and includes remote Mission Control sessions when available.
+- The browser indexes the full local Copilot session database, local Claude Code JSONL sessions,
+  enriches recent Copilot entries with CLI metadata, and includes remote Mission Control sessions
+  when available.
 - New and existing Copilot sessions automatically enter the archive index when Copilot saves their
   session state. Right-clicking an idle Copilot agent offers **Archive session**, which exits cleanly
   while retaining its history.
 - **Resume** focuses the session if it is already live in Herdr; otherwise it opens in the matching
   workspace space, or creates a project space when no match exists.
-- Archive and resume are state transitions over Copilot history—not copies. No conversation data is
-  duplicated into this repository.
+- Copilot and Claude sessions use their native `--resume` mechanisms. Archive and resume are state
+  transitions over agent history—not copies. No conversation data is duplicated into this
+  repository.
 
 ## Restore on a new machine
 

@@ -63,6 +63,10 @@ export default class SessionArchive extends View {
         return [];
       });
       const lists = await Promise.all([index, listed("--local"), remote]);
+      const claude = await exec("python3", [`${home()}/.config/herdr-app/mods/session-archive/claude_sessions.py`], { cwd: home(), timeout: 30000 });
+      if (claude.code === 0) {
+        lists.push(JSON.parse(claude.stdout || "{}").sessions ?? []);
+      }
       const byId = new Map();
       for (const session of lists.flat()) {
         const key = resumeId(session) || `${session.source}:${session.name}:${session.modifiedAt}`;
@@ -106,7 +110,7 @@ export default class SessionArchive extends View {
       run("pane.focus", { terminal: live.address });
       return;
     }
-    const argv = ["copilot", "--resume", id];
+    const argv = session.source === "claude" ? ["claude", "--resume", id] : ["copilot", "--resume", id];
     const folder = session.cwd || home();
     const space = spaces().find((candidate) => candidate.folder === folder
       || panes().some((pane) => pane.cwd === folder && spaces().some((owner) => owner.id === candidate.id && owner.tabs.some((tab) => tab.id === pane.tab))));
@@ -143,7 +147,7 @@ export default class SessionArchive extends View {
       const name = session.name || id || "Unnamed session";
       return h_flex().id(`session-${id || name}`).flex_none().min_h(44).px(14).py(7).gap(10).items_center()
         .border_b(1).border_color(t.border).hover((s) => s.bg(t.hover))
-        .child(svg(session.source === "remote" ? "icons/gh.svg" : "icons/copilot.svg").size(15).flex_none().text_color(t.muted))
+        .child(svg(session.source === "claude" ? "icons/claude.svg" : session.source === "remote" ? "icons/gh.svg" : "icons/copilot.svg").size(15).flex_none().text_color(t.muted))
         .child(v_flex().flex_1().min_w(0).gap(2)
           .child(div().truncate().text_size(12).font_medium().text_color(current ? t.foreground : t.foreground).child(name))
           .child(div().truncate().text_size(10.5).text_color(t.dim)

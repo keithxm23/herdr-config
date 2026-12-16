@@ -36,10 +36,10 @@ function rows(address, mod) {
     ...(unread ? [{ label: "Mark as read", icon: `mods/${mod}/read.svg`, hint, act: () => unmark(address) }]
       : a.status === "idle" ? [{ label: "Mark as unread", icon: `mods/${mod}/unread.svg`, hint, act: () => mark(address) }] : []),
     { label: a.pinned ? "Unpin" : "Pin to the top", icon: `mods/workspace-chrome/${a.pinned ? "pin-off" : "pin"}.svg`, act: () => pins.toggle(a) },
-    ...(a.app === "copilot" && a.status === "idle" ? [{
+    ...((a.app === "copilot" || a.app === "claude-code") && a.status === "idle" ? [{
       label: "Archive session",
       icon: "mods/workspace-chrome/archive.svg",
-      act: () => hc(["send", address, "--", "/exit"]).then(() => notify({ title: "Session archived", body: "It remains searchable in the Session Archive.", level: "success" }))
+      act: () => hc(["send", address, "--", "/exit"]).then(() => notify({ title: "Session archived", body: `The ${a.app === "claude-code" ? "Claude" : "Copilot"} session remains searchable in Session Archive.`, level: "success" }))
         .catch((e) => notify({ title: "Archive failed", body: String(e), level: "error" })),
     }] : []),
     ...(!a.pinned && a.status === "idle" && !unread && a.pane ? [{ label: "Close", icon: "mods/pane/close.svg", act: () => run("pane.close", { pane: a.pane }) }] : []),
