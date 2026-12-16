@@ -46,7 +46,7 @@ details.
 
 - A compact microphone button lives in the status bar, immediately beside the right-side status
   controls, without covering terminal content.
-- Clicking it immediately opens a small recording dialog and starts on-device Apple speech
+- Clicking it immediately opens a small, draggable recording window and starts on-device Apple speech
   transcription.
 - Recognition remains local; cloud prompt rewriting is disabled.
 - The resulting text is sent to the focused agent, and the dialog closes after a successful send.

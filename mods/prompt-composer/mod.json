@@ -3,7 +3,7 @@
   "title": "Prompt Composer",
   "focusable": true,
   "overlay": {
-    "kind": "dialog",
+    "kind": "window",
     "width": 420,
     "height": 280
   },

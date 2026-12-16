@@ -11,7 +11,8 @@ export default class VoiceDictation extends View {
       .tooltip("Dictate a prompt")
       .on_click(() => openOverlay({
         mod: "prompt-composer",
-        kind: "dialog",
+        kind: "window",
+        key: "voice-dictation",
         width: 420,
         height: 280,
         props: { compact: true, autoRecord: true }
