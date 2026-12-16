@@ -308,11 +308,11 @@
           "content": {
             "mod": "machine-stats",
             "props": {
-              "compact": true
+              "headless": true
             }
           },
           "size": {
-            "px": 76
+            "px": 0
           }
         }
       ],
