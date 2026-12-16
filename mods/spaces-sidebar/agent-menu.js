@@ -7,7 +7,7 @@
 
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, run, props, openOverlay, closeOverlay, theme, keys, window } from "herdr";
+import { agents, run, props, openOverlay, closeOverlay, theme, keys, window, hc, notify } from "herdr";
 import { marked, mark, unmark } from "./unread.js";
 import { formatShortcut } from "./shortcut.js";
 import * as pins from "./agent-pins.js";
@@ -17,7 +17,7 @@ const TOGGLE = "mark-agents-unread.toggle";
 
 // Opens the menu for agent `a`, as a popup of `mod` (the mod calling).
 export function openAgentMenu(mod, a) {
-  openOverlay({ mod, kind: "popup", width: 210, height: 120, props: { agentMenu: { address: a.address, mod } } });
+  openOverlay({ mod, kind: "popup", width: 210, height: 153, props: { agentMenu: { address: a.address, mod } } });
 }
 
 // The key bound to a command, for the hint on the right, written as Herdr's menus write it.
@@ -36,6 +36,12 @@ function rows(address, mod) {
     ...(unread ? [{ label: "Mark as read", icon: `mods/${mod}/read.svg`, hint, act: () => unmark(address) }]
       : a.status === "idle" ? [{ label: "Mark as unread", icon: `mods/${mod}/unread.svg`, hint, act: () => mark(address) }] : []),
     { label: a.pinned ? "Unpin" : "Pin to the top", icon: `mods/workspace-chrome/${a.pinned ? "pin-off" : "pin"}.svg`, act: () => pins.toggle(a) },
+    ...(a.app === "copilot" && a.status === "idle" ? [{
+      label: "Archive session",
+      icon: "mods/workspace-chrome/archive.svg",
+      act: () => hc(["send", address, "--", "/exit"]).then(() => notify({ title: "Session archived", body: "It remains searchable in the Session Archive.", level: "success" }))
+        .catch((e) => notify({ title: "Archive failed", body: String(e), level: "error" })),
+    }] : []),
     ...(!a.pinned && a.status === "idle" && !unread && a.pane ? [{ label: "Close", icon: "mods/pane/close.svg", act: () => run("pane.close", { pane: a.pane }) }] : []),
   ];
 }

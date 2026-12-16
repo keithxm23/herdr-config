@@ -1,0 +1,19 @@
+{
+  "place": "none",
+  "title": "Session Archive",
+  "focusable": true,
+  "overlay": {
+    "kind": "dialog",
+    "width": 900,
+    "height": 700
+  },
+  "palette": [
+    {
+      "title": "Session Archive",
+      "command": "mod.open",
+      "args": { "name": "session-archive" },
+      "group": "Sessions",
+      "words": "archive resume history past completed session copilot"
+    }
+  ]
+}
