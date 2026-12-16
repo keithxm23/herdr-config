@@ -1,0 +1,30 @@
+# Herdr runtime / generated state: never commit
+/shared.json
+/installed.json
+/seen.json
+/view.json
+/window.json
+/windows.json
+/update-notes.json
+/update-notes-media/
+/data/
+/frame/
+/icons/
+/telemetry/
+/prompt-composer-thumbs/
+/layouts/.state/
+*.sock
+/herdr.d.ts
+gpui-kit.d.ts
+/AGENTS.md
+*.png
+.cache/
+VoiceInput.app/
+*.bak-*
+.DS_Store
+
+# Secrets
+.env
+.env.*
+*.pem
+*.key
