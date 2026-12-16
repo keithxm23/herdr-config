@@ -35,7 +35,8 @@ details.
 
 - Agent rows show an application icon, a stable color-coded space badge (`S1`, `S2`, ...), the
   session title, a compact model/effort chip, and the existing status indicator.
-- Space badges use the same colors as the Spaces list; hover reveals the full space name.
+- The Spaces list and agent rows use the exact same `S1`, `S2`, ... badges and colors; the list
+  shows the badge beside the full space name, while hover reveals the full name from an agent row.
 - Model aliases are vendor-aware (`M2`, `CF`, `C5O`, `C5S`, `C5H`, `G61`, ...), and effort aliases
   are `L`, `M`, `H`, `X`, or `MAX`. Unreported values use `?` or `—` rather than guessed values.
 - Session titles use a small two-line layout with an ellipsis and preserve the full title on hover.

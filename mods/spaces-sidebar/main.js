@@ -1178,8 +1178,7 @@ export default class Spaces extends View {
     const d = this.drag, o = this.over;
     const aimed = o?.on === "space" && o.id === at.node;
     const inset = INDENT * (at.depth ?? 0);
-    const letters = lettersOn();
-    const fill = markFill(t, (shared("space.colors") ?? {})[w.id], letters);
+    const fill = markFill(t, (shared("space.colors") ?? {})[w.id], true);
     const own = this.stackMap[w.id] ?? [];
     const sessions = this.activity.get(w.id)?.count ?? 0;
     const canFold = this.showAgents && this.agentsUnder.count(w.id) > 0;
@@ -1187,10 +1186,15 @@ export default class Spaces extends View {
     // Leave the fold and container buttons reachable when the branch and name compete for room.
     const compact = foldSlot && this.width - inset < 230;
     const urgent = this.statusOf(w);
+    const spaceIndex = spaces().findIndex((space) => space.id === w.id);
+    const spaceBadge = div().relative().min_w(22).h(18).px(3).rounded(4).bg(fill).flex_none()
+      .flex().items_center().justify_center().text_size(9.5).font_bold().text_color("#ffffff")
+      .tooltip(`Space ${spaceIndex + 1}: ${w.name}`)
+      .child(`S${spaceIndex < 0 ? "?" : spaceIndex + 1}`)
+      .when(sessions > 0, (el) => el.child(this.sessionBadge(sessions, urgent, on, t)));
     const label = names.space(w.name); // hide names
     // With dots, a leading emoji is the mark and leaves the name (as sheet-side).
-    const emoji = !letters && !tree ? EMOJI.exec(label)?.[0] : null;
-    const text = emoji ? label.slice(emoji.length).trimStart() : label;
+    const text = label;
     return v_flex()
       .relative()
       .id(`space-${w.id}`)
@@ -1223,10 +1227,7 @@ export default class Spaces extends View {
           .gap(9)
           .items_center()
           .when(Boolean(tree), el => el.pl(22).child(svg("mods/workspace-chrome/branch.svg").size(13).flex_none().text_color(t.dim)))
-          .when(!tree && letters, el => el.child(div().relative().size(18).flex_none()
-            .child(this.letterMark(label, fill))
-            .when(sessions > 0, el => el.child(this.sessionBadge(sessions, urgent, on, t)))))
-          .when(!tree && !letters, el => el.child(this.dotMark(emoji, fill, sessions > 0 ? this.sessionBadge(sessions, urgent, on, t, "dot") : null)))
+          .when(!tree, el => el.child(spaceBadge))
           .when(Boolean(tree) && sessions > 0, el => el.child(this.sessionBadge(sessions, urgent, on, t, "inline")))
           .child(div().flex_initial().min_w(compact ? 32 : SIDE_MIN).truncate().text_color(on ? t.foreground : t.muted).child(text))
           .child(g ? this.gitTail(g, tree, w.name, t, w.id, compact) : div().flex_1())
