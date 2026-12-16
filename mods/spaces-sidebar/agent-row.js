@@ -14,7 +14,7 @@ import { h_flex } from "gpui-base";
 import { run, shared, setShared, layoutOptions } from "herdr";
 import { toggle as toggleUnread } from "./unread.js";
 
-function twoLineTitle(text, width = 18) {
+function twoLineTitle(text, width = 26) {
   const words = String(text ?? "").trim().split(/\s+/);
   if (!words.length || !words[0]) return "";
   const lines = ["", ""];
@@ -303,7 +303,7 @@ export function agentRow(t, a, o) {
     .when(subs.length > 0, (el) => el.child(fold(t, a, subs, helpers, listed)))
     .when(hovered, (el) => el.child(pin))
     .when(hovered && closable, (el) => el.child(close))
-    .when(!hovered && Boolean(when), (el) => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(duration(now - when))))
+    .when(!hovered && Boolean(when) && !modelChip, (el) => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(duration(now - when))))
     .child(mark);
 }
 
