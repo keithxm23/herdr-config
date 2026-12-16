@@ -51,6 +51,10 @@ details.
   transcription.
 - The recording window can be dismissed with **Esc** or its close button; closing stops an active
   recording before the window disappears.
+- Dragging is reserved for the compact window's header; transcript selection and action buttons do
+  not move the window.
+- The upstream full Prompt Composer palette entry/full-panel presentation is intentionally disabled;
+  only the compact dictation workflow is exposed.
 - Recognition remains local; cloud prompt rewriting is disabled.
 - The resulting text is sent to the focused agent, and the dialog closes after a successful send.
 - VoiceInput is built locally on first use and is not committed to this repository.

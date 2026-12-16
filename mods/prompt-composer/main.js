@@ -87,7 +87,7 @@ const FILTER_FROM = 8; // the picker gets a search box from this many terminals
 export default class PromptComposer extends View {
   init(_props, cx) {
     const p = props() ?? {};
-    this.compact = Boolean(p.compact);
+    this.compact = true;
     this.overlay = p.overlay ?? null;
     this.cfg = blockSettings();
     this.phase = "idle";   // idle | starting | recording | finishing
@@ -576,10 +576,12 @@ export default class PromptComposer extends View {
             .child(div().text_size(11).text_color(t.muted).child(status[1]))
             .child(div().id("close-dictation").size(20).rounded(5).flex().items_center().justify_center()
               .text_size(13).text_color(t.dim).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
+              .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
               .tooltip("Close (Esc)").on_click(() => this.dismiss()).child("×"))))
-        .child(Textarea.new(this.text).flex_1().min_h(72).px(9).py(7).rounded(7).border_1().border_color(t.fieldBorder).bg(t.field).text_size(12).text_color(t.fieldText))
+        .child(div().flex_1().min_h(72).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+          .child(Textarea.new(this.text).size_full().px(9).py(7).rounded(7).border_1().border_color(t.fieldBorder).bg(t.field).text_size(12).text_color(t.fieldText)))
         .when(this.phase !== "idle" && Boolean(this.live), (el) => el.child(div().truncate().text_size(11).text_color(t.muted).child(this.live)))
-        .child(h_flex().gap(8)
+        .child(h_flex().gap(8).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
           .child(btn("rec", recording ? "Stop recording" : active ? "Starting…" : "Record again", false, (_e, cx) => (this.phase === "idle" ? this.start(cx) : this.stop(cx)), this.phase === "idle" || recording).flex_1())
           .child(btn("send", "Send", true, (_e, cx) => this.send(cx), Boolean(text) && Boolean(this.target) && !busy).flex_1()))
         .when(Boolean(this.msg), (el) => el.child(div().text_size(11).text_color(t.dim).child(this.msg)));
