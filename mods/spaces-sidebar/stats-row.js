@@ -41,27 +41,30 @@ const GAP = 8;
 const pct = (v) => (v == null ? "–" : `${Math.round(v)}%`);
 const int = (v) => Math.round(v);
 
-// Where a figure turns to the first and the second high color: a load from 70% and 85%, a
-// disk's fill from 85% and 95% (a disk three quarters full is no news).
-const LOAD = [70, 85];
-const FULL = [85, 95];
+const GREEN = [63, 174, 106];
+const YELLOW = [215, 184, 74];
+const ORANGE = [227, 129, 79];
+const RED = [217, 83, 79];
 
-// A high figure's color, or null below the first mark: magenta, then bright magenta. Not yellow
-// and red, which the sidebar uses for Working and Needs you. Theme colors, so light and dark
-// both read. By the figure as drawn (rounded), so "70%" is never in the under-70 color.
-function high(v, t, [first, second] = LOAD) {
-  if (v == null) return null;
-  const n = Math.round(v);
-  return n >= second ? t.ansi13 : n >= first ? t.ansi5 : null;
+function blend(a, b, ratio) {
+  return a.map((from, i) => Math.round(from + (b[i] - from) * ratio));
 }
 
-// A figure is plain ink until it is high: the color is the bar's, blue for a load and neutral
-// for a disk, and both take the high color together. A failed read's last figures are dim.
-const kinds = (t) => ({ load: { marks: LOAD, fill: t.ansi4 }, disk: { marks: FULL, fill: t.muted } });
+function usageColor(v) {
+  if (v == null) return null;
+  const n = Math.min(100, Math.max(0, v));
+  const stops = n <= 50
+    ? [GREEN, YELLOW, n / 50]
+    : n <= 75
+      ? [YELLOW, ORANGE, (n - 50) / 25]
+      : [ORANGE, RED, (n - 75) / 25];
+  return `#${blend(stops[0], stops[1], stops[2]).map((x) => x.toString(16).padStart(2, "0")).join("")}`;
+}
+
+// Every available percentage uses the same usage scale; failed/stale values remain dim.
 function inks(v, t, kind, failed) {
-  const k = kinds(t)[kind];
-  const hot = high(v, t, k.marks);
-  return failed ? { text: t.dim, fill: t.dim } : { text: hot ?? t.foreground, fill: hot ?? k.fill };
+  const color = usageColor(v);
+  return failed || !color ? { text: t.dim, fill: t.dim } : { text: color, fill: color };
 }
 
 const icon = (mod, name) => svg(`mods/${mod}/stat-${name}.svg`).flex_none();

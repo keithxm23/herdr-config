@@ -28,6 +28,8 @@ details.
 
 - Keeps the terminal workspace primary, with a resizable left sidebar and compact bottom status bar.
 - Shows **Spaces**, **Agents**, and **Machine Stats** in the left sidebar.
+- Machine Stats uses a continuous green → yellow → orange → red usage scale for CPU, GPU, RAM,
+  disk, and per-device bars; unavailable or failed readings remain dim.
 - Keeps **Tabs**, pane headers, **File Explorer**, and **Project Search** available.
 - Leaves optional imported components installed for on-demand experimentation until they are
   explicitly retired.
