@@ -48,6 +48,8 @@ details.
   controls, without covering terminal content.
 - Clicking it immediately opens a small, draggable recording window and starts on-device Apple speech
   transcription.
+- The recording window can be dismissed with **Esc** or its close button; closing stops an active
+  recording before the window disappears.
 - Recognition remains local; cloud prompt rewriting is disabled.
 - The resulting text is sent to the focused agent, and the dialog closes after a successful send.
 - VoiceInput is built locally on first use and is not committed to this repository.

@@ -529,6 +529,14 @@ export default class PromptComposer extends View {
     if (this.sharedRec) setShared(RECORDING, false);
   }
 
+  async dismiss() {
+    if (this.id) {
+      await exec("touch", [`${DIR}/${this.id}.stop`]).catch(() => null);
+      this.id = null;
+    }
+    if (this.overlay) closeOverlay(this.overlay);
+  }
+
   // A side panel: sections split by borders, a status header (dot + bold line),
   // small dim labels, 12px rows and buttons.
   render(cx) {
@@ -554,13 +562,21 @@ export default class PromptComposer extends View {
       const recording = this.phase === "recording";
       const active = this.phase === "starting" || recording || this.phase === "finishing";
       return v_flex().id("root").track_focus(this.h).size_full().gap(10).p(12).rounded(10).bg(t.chrome).text_color(t.foreground)
+        .on_key_down((e, cx) => {
+          if (e.key !== "escape") return;
+          cx.stop_propagation();
+          this.dismiss();
+        })
         .child(h_flex().items_center().justify_between()
           .child(h_flex().items_center().gap(7)
             .child(svg("mods/prompt-composer/send.svg").size(16).text_color(t.accent))
             .child(div().text_size(14).font_bold().child("Dictate prompt")))
           .child(h_flex().items_center().gap(6)
             .child(div().size(8).rounded(4).bg(status[0]).when(active, (el) => el.loop("opacity", { from: 0.3, to: 1, period: 1000 })))
-            .child(div().text_size(11).text_color(t.muted).child(status[1]))))
+            .child(div().text_size(11).text_color(t.muted).child(status[1]))
+            .child(div().id("close-dictation").size(20).rounded(5).flex().items_center().justify_center()
+              .text_size(13).text_color(t.dim).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
+              .tooltip("Close (Esc)").on_click(() => this.dismiss()).child("×"))))
         .child(Textarea.new(this.text).flex_1().min_h(72).px(9).py(7).rounded(7).border_1().border_color(t.fieldBorder).bg(t.field).text_size(12).text_color(t.fieldText))
         .when(this.phase !== "idle" && Boolean(this.live), (el) => el.child(div().truncate().text_size(11).text_color(t.muted).child(this.live)))
         .child(h_flex().gap(8)
