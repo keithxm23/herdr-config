@@ -1,4 +1,4 @@
-import { agents, hc, home, readTextFile, terminalRows } from "herdr";
+import { agents, hc, home, readTextFile } from "herdr";
 
 const EFFORT = {
   low: "L",
@@ -21,28 +21,14 @@ function json(value) {
   try { return JSON.parse(value); } catch { return {}; }
 }
 
-function visibleText(address) {
-  const probe = terminalRows(address, 0, 1);
-  if (!probe) return "";
-  const count = Math.min(probe.total, 16);
-  const page = terminalRows(address, Math.max(0, probe.total - count), count);
-  return (page?.rows ?? []).map((row) => row.cells.map((cell) => cell.text).join("")).join("\n");
-}
-
-function modelFromScreen(address, app) {
-  const text = visibleText(address);
-  const id = text.match(/\b(mai-code-\d+(?:-\w+)?|gpt-\d+(?:\.\d+)?-[a-z][\w.-]*|claude-(?:opus|sonnet|haiku)-\d+(?:[.-]\d+)+)\b/i)?.[1];
-  if (id) return id.toLowerCase().replaceAll(".", "-");
-  const named = text.match(/\b(MAI Code \d+|Copilot Fusion|Claude (?:Opus|Sonnet|Haiku) \d+(?:\.\d+)?|GPT-\d+(?:\.\d+)?(?: [A-Za-z]+)?)\b/i)?.[1];
-  if (named) return named.toLowerCase();
-  if (app === "copilot") return null;
-  return null;
-}
-
 function modelFromText(text) {
   const id = text.match(/\b(mai-code-\d+(?:-\w+)?|gpt-\d+(?:\.\d+)?-[a-z][\w.-]*|claude-(?:opus|sonnet|haiku)-\d+(?:[.-]\d+)+)\b/i)?.[1];
   if (id) return id.toLowerCase().replaceAll(".", "-");
   return text.match(/\b(MAI Code \d+|Copilot Fusion|Claude (?:Opus|Sonnet|Haiku) \d+(?:\.\d+)?|GPT-\d+(?:\.\d+)?(?: [A-Za-z]+)?)\b/i)?.[1]?.toLowerCase() ?? null;
+}
+
+function effortFromText(text) {
+  return text.match(/\b(?:effort|reasoning)\s*[:=]?\s*(xhigh|high|medium|low|max)\b/i)?.[1] ?? null;
 }
 
 function modelAlias(model) {
@@ -68,6 +54,7 @@ export class AgentDisplay {
     this.copilot = {};
     this.claude = {};
     this.models = new Map();
+    this.efforts = new Map();
   }
 
   start(cx) {
@@ -80,8 +67,11 @@ export class AgentDisplay {
       this.claude = json(claude);
       const reads = agents().map(async (agent) => {
         const result = await hc(["read", agent.address, "--lines", "16"]).catch(() => null);
-        const model = result?.code === 0 ? modelFromText(String(result.stdout ?? "")) : null;
+        const text = result?.code === 0 ? String(result.stdout ?? "") : "";
+        const model = modelFromText(text);
+        const effort = effortFromText(text);
         if (model) this.models.set(agent.address, model);
+        if (effort) this.efforts.set(agent.address, effort);
       });
       await Promise.all(reads);
       cx.notify();
@@ -95,10 +85,9 @@ export class AgentDisplay {
     const isCopilot = app === "copilot" || /copilot/i.test(a.program?.name || "");
     const isClaude = app === "claude-code" || /claude/i.test(a.program?.name || "");
     const settings = isCopilot ? this.copilot : isClaude ? this.claude : {};
-    let model = this.models.get(a.address) || modelFromScreen(a.address, app);
+    let model = this.models.get(a.address);
     if (!model && settings.model && settings.model !== "auto") model = String(settings.model).toLowerCase();
-    const screenEffort = visibleText(a.address).match(/\b(?:effort|reasoning)\s*[:=]?\s*(xhigh|high|medium|low|max)\b/i)?.[1];
-    const effort = screenEffort || settings.effortLevel || settings.reasoning_effort || settings.env?.CLAUDE_CODE_EFFORT_LEVEL;
+    const effort = this.efforts.get(a.address) || settings.effortLevel || settings.reasoning_effort || settings.env?.CLAUDE_CODE_EFFORT_LEVEL;
     const index = spaces.findIndex((space) => space.id === a.space);
     const token = colorMap?.[a.space] ?? "ansi6";
     return {

@@ -36,7 +36,6 @@ export default class SessionArchive extends View {
     this.failed = null;
     this.handle = cx.focus_handle();
     if (checking()) return;
-    cx.timer.every(30000, (cx) => this.refresh(cx));
     this.refresh(cx);
   }
 
