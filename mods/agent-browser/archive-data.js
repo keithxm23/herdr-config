@@ -26,9 +26,10 @@ export function liveSessions() {
   return live;
 }
 
-export async function loadSessions() {
+export async function loadSessions({ includeRemote = true, includeLocalList = true, limit = 500 } = {}) {
+  const count = Math.max(1, Math.min(500, Number(limit) || 100));
   const listed = async source => {
-    const result = await exec("copilot", ["sessions", "list", source, "--json", "--limit", "100"], {
+    const result = await exec("copilot", ["sessions", "list", source, "--json", "--limit", String(count)], {
       cwd: home(), timeout: 30000,
     });
     if (result.code !== 0) throw new Error((result.stderr || result.stdout || source).trim());
@@ -36,21 +37,23 @@ export async function loadSessions() {
   };
   const index = exec("sqlite3", [
     "-readonly", "-json", `${home()}/.copilot/session-store.db`,
-    "SELECT id AS resumeId, NULL AS taskId, summary AS name, created_at AS createdAt, updated_at AS modifiedAt, cwd, repository, branch, 'local' AS source FROM sessions ORDER BY updated_at DESC",
+    `SELECT id AS resumeId, NULL AS taskId, summary AS name, created_at AS createdAt, updated_at AS modifiedAt, cwd, repository, branch, 'local' AS source FROM sessions ORDER BY updated_at DESC LIMIT ${count}`,
   ], { cwd: home(), timeout: 30000 }).then(result => {
     if (result.code !== 0) throw new Error((result.stderr || result.stdout || "local index").trim());
     return JSON.parse(result.stdout || "[]");
   });
   let remoteFailure = null;
-  const remote = listed("--remote").catch(e => {
+  const remote = includeRemote ? listed("--remote").catch(e => {
     remoteFailure = String(e.message ?? e);
     return [];
-  });
-  const lists = await Promise.all([index, listed("--local"), remote]);
-  const claude = await exec("python3", [`${home()}/.config/herdr-app/mods/session-archive/claude_sessions.py`], {
+  }) : Promise.resolve([]);
+  const local = includeLocalList ? listed("--local") : Promise.resolve([]);
+  const claude = exec("python3", [`${home()}/.config/herdr-app/mods/session-archive/claude_sessions.py`], {
     cwd: home(), timeout: 30000,
   });
-  if (claude.code === 0) lists.push(JSON.parse(claude.stdout || "{}").sessions ?? []);
+  const lists = await Promise.all([index, local, remote]);
+  const claudeResult = await claude;
+  if (claudeResult.code === 0) lists.push(JSON.parse(claudeResult.stdout || "{}").sessions ?? []);
   const byId = new Map();
   for (const session of lists.flat()) {
     const key = resumeId(session) || `${session.source}:${session.name}:${session.modifiedAt}`;
@@ -59,7 +62,9 @@ export async function loadSessions() {
     }
   }
   return {
-    sessions: [...byId.values()].sort((a, b) => String(b.modifiedAt).localeCompare(String(a.modifiedAt))),
+    sessions: [...byId.values()]
+      .sort((a, b) => String(b.modifiedAt).localeCompare(String(a.modifiedAt)))
+      .slice(0, count),
     warning: remoteFailure ? `Remote sessions unavailable: ${remoteFailure}` : null,
   };
 }

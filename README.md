@@ -66,6 +66,8 @@ details.
   only the compact dictation workflow is exposed.
 - Recognition remains local; cloud prompt rewriting is disabled.
 - The resulting text is sent to the focused agent, and the dialog closes after a successful send.
+- When Copilot is asking a question, **Send** selects its custom-answer option and sends the
+  transcript there instead of as a new prompt. Permission and sign-in dialogs are never answered.
 - VoiceInput is built locally on first use and is not committed to this repository.
 
 ### Session Archive

@@ -379,7 +379,12 @@ export default class Agents extends View {
           .when(a.focused, (el) => el.bg(t.selected))
           .hover((s) => s.bg(t.hover))
           .tooltip(where)
-          .on_click(() => run("pane.focus", { pane: a.pane }))
+          .on_click(() => {
+            if (find(layout(), "main")?.active === "agents-browser") {
+              run("layout.select", { stack: "main", child: "transcript" });
+            }
+            run("pane.focus", { pane: a.pane });
+          })
           .on_mouse_down("right", () => this.menu(a))
           .child(h_flex().flex_1().min_w(0).justify_end()
             .child(icon(a.program, 15, t.foreground) ?? div().text_color(a.focused ? t.foreground : t.muted).child(String(i + 1))))

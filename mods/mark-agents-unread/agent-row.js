@@ -11,7 +11,7 @@
 
 import { div, image, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { run, shared, setShared, layoutOptions } from "herdr";
+import { run, shared, setShared, layout, layoutOptions } from "herdr";
 import { toggle as toggleUnread } from "./unread.js";
 
 function twoLineTitle(text, width = 26) {
@@ -184,6 +184,19 @@ function fold(t, a, subs, { folded, forced }, listed) {
 
 const NO_HELPERS = { folded: false, forced: false };
 
+function revealTranscript() {
+  const root = layout();
+  const stack = root && (function find(node) {
+    if (node?.id === "main" && node.type === "stack") return node;
+    for (const child of node?.children ?? []) {
+      const match = find(child);
+      if (match) return match;
+    }
+    return null;
+  })(root);
+  if (stack?.active === "agents-browser") run("layout.select", { stack: "main", child: "transcript" });
+}
+
 function helperName(k, hidden) {
   const name = k.name || k.template;
   return name ? (hidden ? alias.label(name, k.program?.name) : name) : k.program?.name || (hidden ? "Helper" : k.address);
@@ -282,7 +295,10 @@ export function agentRow(t, a, o) {
       else if (hovered) setHovered(null);
       cx.notify();
     })
-    .on_click(() => run("pane.focus", { pane: a.pane }))
+    .on_click(() => {
+      revealTranscript();
+      run("pane.focus", { pane: a.pane });
+    })
     .on_mouse_down("right", () => onMenu(a))
     // The icon folds the helpers too, unless one needs you.
     .when(Boolean(pic), (el) => el.child(div().id(`agent-fold-${a.address}`).flex_none()
@@ -327,7 +343,11 @@ export function subRow(t, s, o) {
     .when(on, (el) => el.bg(t.selected))
     .hover((s) => s.bg(t.hover))
     .cursor_pointer()
-    .on_click(() => (listed.has(k.address) ? run("pane.focus", { terminal: k.address }) : run("terminal.peek", { terminal: k.address })))
+    .on_click(() => {
+      revealTranscript();
+      if (listed.has(k.address)) run("pane.focus", { terminal: k.address });
+      else run("terminal.peek", { terminal: k.address });
+    })
     .children(s.lines.map((l) => div().self_start().mt(-4).w(9).h(17).mr(4).flex_none()
       .when(Boolean(l), (el) => el.border_l(1.5).border_color(t.input))
       .when(l === "└" || l === "├", (el) => el.border_b(1.5).rounded_bl(6))))

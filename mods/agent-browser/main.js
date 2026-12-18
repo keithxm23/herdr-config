@@ -1,5 +1,5 @@
 import { View, div, image, svg } from "gpui-kit";
-import { h_flex, v_flex } from "gpui-base";
+import { h_flex, v_flex, Input, InputState } from "gpui-base";
 import { agents, checking, hc, home, layout, nextCommand, notify, readTextFile, run, shared, spaces, terminals, theme } from "herdr";
 import { liveSessions, loadSessions, openSession, resumeId } from "./archive-data.js";
 
@@ -7,6 +7,7 @@ const STACK = "main";
 const TRANSCRIPT = "transcript";
 const BROWSER = "agents-browser";
 const POLL_MS = 15000;
+const ARCHIVE_CACHE = "agent-browser.archive";
 const COLORS = {
   ansi1: "#d9649a",
   ansi2: "#3fae6a",
@@ -102,11 +103,17 @@ export default class AgentBrowser extends View {
     this.meta = new Map();
     this.reading = false;
     this.archived = [];
+    try {
+      const cached = JSON.parse(localStorage.getItem(ARCHIVE_CACHE) ?? "{}");
+      if (Array.isArray(cached.sessions)) this.archived = cached.sessions;
+    } catch {}
     this.archivedOpen = localStorage.getItem("agent-browser.archivedOpen") === "true";
     this.archiveLoading = false;
-    this.archiveLoaded = false;
+    this.archiveLoaded = this.archived.length > 0;
     this.archiveFailed = null;
     this.archiving = new Set();
+    this.archiveQuery = InputState.new({ value: "", placeholder: "Search archived sessions, projects, branches, or folders" });
+    this.archiveQuery.on("change", (_e, cx) => cx.notify());
     try {
       this.expandedHelpers = new Set(JSON.parse(localStorage.getItem("agent-browser.helpers") ?? "[]"));
     } catch {
@@ -218,10 +225,13 @@ export default class AgentBrowser extends View {
     if (this.archiveLoading) return;
     this.archiveLoading = true;
     cx.notify();
-    loadSessions().then(result => {
+    loadSessions({ includeRemote: false, includeLocalList: false, limit: 100 }).then(result => {
       this.archived = result.sessions;
       this.archiveFailed = result.warning;
       this.archiveLoaded = true;
+      try {
+        localStorage.setItem(ARCHIVE_CACHE, JSON.stringify({ at: Date.now(), sessions: result.sessions }));
+      } catch {}
     }).catch(e => {
       this.archiveFailed = String(e.message ?? e);
       this.archiveLoaded = true;
@@ -252,9 +262,23 @@ export default class AgentBrowser extends View {
 
   archivedRows() {
     const live = liveSessions();
-    return this.archived.filter(session => {
+    const inactive = this.archived.filter(session => {
       const id = resumeId(session);
       return id && !live.has(id);
+    });
+    const query = this.archiveQuery.value().trim().toLowerCase();
+    if (!query) return inactive;
+    return inactive.filter(session => {
+      const agent = session.source === "claude" ? "Claude" : session.source === "remote" ? "Copilot Cloud" : "Copilot";
+      return [
+        session.name,
+        session.cwd,
+        session.repository,
+        session.branch,
+        session.source,
+        agent,
+        resumeId(session),
+      ].some(value => String(value ?? "").toLowerCase().includes(query));
     });
   }
 
@@ -384,18 +408,23 @@ export default class AgentBrowser extends View {
 
   archiveTable(t) {
     const rows = this.archivedRows();
+    const total = this.archived.filter(session => {
+      const id = resumeId(session);
+      return id && !liveSessions().has(id);
+    }).length;
     const heading = h_flex().id("archived-agents-toggle").h(42).px(18).gap(9).items_center().rounded_t(10)
       .bg(t.surface).border_b(1).border_color(t.border).cursor_pointer()
       .hover(s => s.bg(t.hover))
       .on_click((_e, cx) => {
+        cx.stop_propagation();
         this.archivedOpen = !this.archivedOpen;
         localStorage.setItem("agent-browser.archivedOpen", String(this.archivedOpen));
-        if (this.archivedOpen && !this.archived.length && !this.archiveLoading) this.refreshArchive(cx);
         cx.notify();
+        if (this.archivedOpen && !this.archiveLoading) cx.timer.after(0, cx => this.refreshArchive(cx));
       })
       .child(svg(`mods/workspace-chrome/chevron-${this.archivedOpen ? "down" : "right"}.svg`).size(13).text_color(t.dim))
       .child(div().font_medium().text_size(13).child("Archived agents"))
-      .child(this.chip(t, this.archiveLoaded ? String(rows.length) : "…"))
+      .child(this.chip(t, this.archiveLoaded ? `${rows.length}${rows.length === total ? "" : ` / ${total}`}` : "…"))
       .child(div().flex_1())
       .when(this.archivedOpen, el => el.child(div().id("archived-agents-refresh")
         .px(7).py(3).rounded(5).text_size(11).text_color(t.dim).cursor_pointer()
@@ -435,10 +464,15 @@ export default class AgentBrowser extends View {
     });
     return v_flex().mt(8).mx(18).mb(18).rounded(10).overflow_hidden().border_1().border_color(t.border)
       .child(heading)
+      .child(h_flex().h(44).px(12).gap(8).items_center().border_b(1).border_color(t.border).bg(t.chrome)
+        .child(svg("mods/workspace-chrome/search.svg").size(14).text_color(t.dim))
+        .child(Input.new(this.archiveQuery).flex_1().min_w(0).h(30).px(9).rounded(6).border_1()
+          .border_color(t.input).bg(t.surface).text_size(12).text_color(t.foreground)))
       .when(this.archiveFailed, el => el.child(div().px(12).py(8).text_size(11).text_color(t.blocked).child(this.archiveFailed)))
       .child(tableHead)
       .when(this.archiveLoading && !rows.length, el => el.child(div().p(14).text_size(12).text_color(t.dim).child("Loading archived agents…")))
-      .when(!this.archiveLoading && !rows.length, el => el.child(div().p(14).text_size(12).text_color(t.dim).child("No archived agents")))
+      .when(!this.archiveLoading && !rows.length, el => el.child(div().p(14).text_size(12).text_color(t.dim)
+        .child(total ? "No archived agents match your search" : "No archived agents")))
       .children(tableRows);
   }
 
