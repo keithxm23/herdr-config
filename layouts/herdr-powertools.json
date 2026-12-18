@@ -36,7 +36,7 @@
             "gap": 4,
             "divider": null
           },
-          "main": {
+          "transcript": {
             "background": "chrome",
             "content": {
               "pane": {
@@ -78,7 +78,7 @@
             "gap": 8,
             "divider": null
           },
-          "main": {
+          "transcript": {
             "background": "chrome",
             "content": {
               "pane": {
@@ -120,7 +120,7 @@
             "gap": 12,
             "divider": null
           },
-          "main": {
+          "transcript": {
             "background": "chrome",
             "content": {
               "pane": {
@@ -357,35 +357,49 @@
               "children": [
                 {
                   "id": "main",
-                  "type": "block",
-                  "content": {
-                    "tab": "active",
-                    "pane": {
-                      "header": {
-                        "content": {
-                          "mod": "pane-names",
-                          "props": {
-                            "terminalHistory": true
-                          }
-                        },
-                        "height": 32,
-                        "program_background": true
-                      },
-                      "background": "background",
-                      "border": {
-                        "width": 1,
-                        "color": "background"
-                      },
-                      "focus": {
-                        "width": 1,
-                        "color": "accent"
-                      },
-                      "focus_lone": false,
-                      "veil": 0.30000001192092896,
-                      "gap": 1,
-                      "lone": true
+                  "type": "stack",
+                  "children": [
+                    {
+                      "id": "transcript",
+                      "type": "block",
+                      "content": {
+                        "tab": "active",
+                        "pane": {
+                          "header": {
+                            "content": {
+                              "mod": "pane-names",
+                              "props": {
+                                "terminalHistory": true
+                              }
+                            },
+                            "height": 32,
+                            "program_background": true
+                          },
+                          "background": "background",
+                          "border": {
+                            "width": 1,
+                            "color": "background"
+                          },
+                          "focus": {
+                            "width": 1,
+                            "color": "accent"
+                          },
+                          "focus_lone": false,
+                          "veil": 0.30000001192092896,
+                          "gap": 1,
+                          "lone": true
+                        }
+                      }
+                    },
+                    {
+                      "id": "agents-browser",
+                      "type": "block",
+                      "content": {
+                        "mod": "agent-browser"
+                      }
                     }
-                  },
+                  ],
+                  "active": "transcript",
                   "background": "border"
                 },
                 {

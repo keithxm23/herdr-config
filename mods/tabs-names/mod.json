@@ -4,5 +4,13 @@
   "cloned_from": {
     "name": "sheet-tabs",
     "version": "0.1.19"
-  }
+  },
+  "palette": [
+    {
+      "title": "Browse Agents",
+      "command": "tabs-names.open-agents",
+      "group": "Agents",
+      "words": "agents sessions switch"
+    }
+  ]
 }

@@ -59,7 +59,7 @@ function savedPanels() {
 // and with only its icon (a 28 px square, as the row's other buttons), so the squeeze makes room for
 // Power Tools' extra buttons. The labels show only with Toolbar labels on in Power Tools Settings
 // (shared `tabs-names.toolbarLabels`, off unless true).
-const TOOL_WIDTH = { editor: 71, files: 64, search: 78, git: 54, changes: 86 };
+const TOOL_WIDTH = { editor: 71, files: 64, search: 78, git: 54, changes: 86, agents: 74 };
 const TOOL_ICON_WIDTH = 28;
 const TOOLBAR_LABELS = "tabs-names.toolbarLabels";
 const EDITOR_GAP = 4;
@@ -95,7 +95,9 @@ export default class Tabs extends View {
       if (this.hasEditor) cx.notify();
       for (;;) {
         const command = await nextCommand();
-        if (command === "toggle-git") this.togglePanel("git", cx);
+        if (command === "open-agents") {
+          run("layout.select", { stack: "main", child: "agents-browser" });
+        } else if (command === "toggle-git") this.togglePanel("git", cx);
         else if (this.hasEditor && (command === "toggle-editor" || command === "open-editor")) this.editorAction(focused()?.tab, command);
       }
     });
@@ -393,6 +395,7 @@ export default class Tabs extends View {
     const editor = Boolean(this.hasEditor && selected);
     const editorOpen = editor && allPanes.some(p => p.tab === selected && p.mod === "file-editor");
     const tools = [
+      findNode(root, "agents-browser") && "agents",
       editor && "editor",
       enabled.includes("files") && "files",
       search && "search",
@@ -570,7 +573,15 @@ export default class Tabs extends View {
         .child(button("tab-new", svg("mods/workspace-chrome/plus.svg").size(15), "New tab", () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 }))))
       .child(div().flex_1())
       .child(h_flex().h(TAB_HEIGHT).self_end().flex_none().items_center()
-        // names: Editor, then Files, Search and Git (Changes when the slot holds Herdr's own panel).
+        // names: Agents, Editor, then Files, Search and Git (Changes when the slot holds Herdr's own panel).
+        .when(panelIcons && Boolean(findNode(root, "agents-browser")), el => el.child(
+          toolButton("toggle-agents", "Agents", "mods/file-explorer/icons/agent.svg",
+            findNode(root, "main")?.active === "agents-browser",
+            () => run("layout.select", {
+              stack: "main",
+              child: findNode(layout(), "main")?.active === "agents-browser" ? "transcript" : "agents-browser",
+            }),
+            "Browse and switch agents")))
         .when(panelIcons && editor, el => el.child(toolButton("toggle-editor", "Editor", "mods/workspace-chrome/square-pen.svg", editorOpen,
           () => this.editorAction(selected, "toggle-editor"), editorOpen ? "Close this tab’s file editor" : "Open this tab’s file editor").mr(EDITOR_GAP)))
         .when(panelIcons && enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))

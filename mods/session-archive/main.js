@@ -1,20 +1,9 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
-import { exec, home, notify, panes, run, spaces, terminals, theme, window, checking, props, closeOverlay } from "herdr";
+import { theme, window, checking, props, closeOverlay } from "herdr";
+import { loadSessions, liveSessions, openSession, resumeId } from "./archive-data.js";
 
 const ARCHIVE_NAME = "Archive";
-
-function idFromTerminal(terminal) {
-  const argv = [...(terminal.foreground?.argv ?? []), ...(terminal.argv ?? [])];
-  for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === "--session-id" || argv[i] === "--resume" || argv[i] === "-r") return argv[i + 1] ?? null;
-  }
-  return null;
-}
-
-function resumeId(session) {
-  return session.resumeId || session.taskId;
-}
 
 function dateLabel(value) {
   if (!value) return "";
@@ -43,36 +32,10 @@ export default class SessionArchive extends View {
     if (this.loading && this.sessions.length) return;
     this.loading = true;
     cx.notify();
-    const listed = async (source) => {
-      const result = await exec("copilot", ["sessions", "list", source, "--json", "--limit", "100"], { cwd: home(), timeout: 30000 });
-      if (result.code !== 0) throw new Error((result.stderr || result.stdout || source).trim());
-      return JSON.parse(result.stdout || "{}").sessions ?? [];
-    };
     try {
-      const index = exec("sqlite3", [
-        "-readonly", "-json", `${home()}/.copilot/session-store.db`,
-        "SELECT id AS resumeId, NULL AS taskId, summary AS name, created_at AS createdAt, updated_at AS modifiedAt, cwd, repository, branch, 'local' AS source FROM sessions ORDER BY updated_at DESC",
-      ], { cwd: home(), timeout: 30000 }).then((result) => {
-        if (result.code !== 0) throw new Error((result.stderr || result.stdout || "local index").trim());
-        return JSON.parse(result.stdout || "[]");
-      });
-      let remoteFailure = null;
-      const remote = listed("--remote").catch((e) => {
-        remoteFailure = String(e.message ?? e);
-        return [];
-      });
-      const lists = await Promise.all([index, listed("--local"), remote]);
-      const claude = await exec("python3", [`${home()}/.config/herdr-app/mods/session-archive/claude_sessions.py`], { cwd: home(), timeout: 30000 });
-      if (claude.code === 0) {
-        lists.push(JSON.parse(claude.stdout || "{}").sessions ?? []);
-      }
-      const byId = new Map();
-      for (const session of lists.flat()) {
-        const key = resumeId(session) || `${session.source}:${session.name}:${session.modifiedAt}`;
-        if (!byId.has(key) || new Date(session.modifiedAt ?? 0) > new Date(byId.get(key).modifiedAt ?? 0)) byId.set(key, session);
-      }
-      this.sessions = [...byId.values()].sort((a, b) => String(b.modifiedAt).localeCompare(String(a.modifiedAt)));
-      this.failed = remoteFailure ? `Remote sessions unavailable: ${remoteFailure}` : null;
+      const result = await loadSessions();
+      this.sessions = result.sessions;
+      this.failed = result.warning;
     } catch (e) {
       this.failed = String(e.message ?? e);
     } finally {
@@ -82,12 +45,7 @@ export default class SessionArchive extends View {
   }
 
   live() {
-    const live = new Map();
-    for (const terminal of terminals()) {
-      const id = idFromTerminal(terminal);
-      if (id && terminal.state === "live") live.set(id, terminal);
-    }
-    return live;
+    return liveSessions();
   }
 
   filtered() {
@@ -99,31 +57,7 @@ export default class SessionArchive extends View {
   }
 
   open(session) {
-    const id = resumeId(session);
-    if (!id) {
-      notify({ title: "Session cannot be resumed", body: "Copilot did not return a resume ID or task ID.", level: "error" });
-      return;
-    }
-    const live = this.live().get(id);
-    if (live) {
-      run("pane.focus", { terminal: live.address });
-      return;
-    }
-    const argv = session.source === "claude" ? ["claude", "--resume", id] : ["copilot", "--resume", id];
-    const folder = session.cwd || home();
-    const space = spaces().find((candidate) => candidate.folder === folder
-      || panes().some((pane) => pane.cwd === folder && spaces().some((owner) => owner.id === candidate.id && owner.tabs.some((tab) => tab.id === pane.tab))));
-    if (space) {
-      run("tab.new", { space: space.id, name: session.name || "Resumed session", folder, argv });
-      return;
-    }
-    run("space.new", {
-      name: basename(folder),
-      folder,
-      tab: session.name || "Resumed session",
-      argv,
-      focus: true,
-    });
+    openSession(session);
   }
 
   render() {

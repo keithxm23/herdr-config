@@ -44,6 +44,13 @@ details.
   are `L`, `M`, `H`, `X`, or `MAX`. Unreported values use `?` or `—` rather than guessed values.
 - Session titles use a small two-line layout with an ellipsis and preserve the full title on hover.
 - The Agents heading exposes the compact alias legend on hover.
+- The **Agents** button in the main tab toolbar opens a full-size central agent browser with larger
+  cards, status, space, model, effort, machine, helper, timing, and live usage details. Clicking a
+  card focuses that agent's transcript; **Back to chat** returns to the central transcript. Idle
+  Copilot and Claude sessions can be archived from their card. A collapsible archived-agents table
+  lists saved inactive sessions and offers **Unarchive** to resume them. Cards with running
+  sub-agents expose an expandable helper list with live status and transcript snippets; cards with
+  none say `0 helpers`. Choosing a helper focuses or peeks its session.
 
 ### Local voice dictation
 
