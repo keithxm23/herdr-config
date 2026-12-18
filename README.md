@@ -85,6 +85,10 @@ details.
   transitions over agent history—not copies. No conversation data is duplicated into this
   repository.
 
+## Commit conventions
+
+Commit messages in this repository do not require a Jira issue key.
+
 ## Restore on a new machine
 
 ```sh

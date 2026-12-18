@@ -8,6 +8,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, TextareaState, Textarea, InputState, Input } from "gpui-base";
 import { exec, hc, run, theme, home, appHome, checking, readTextFile, watchFolder, spaces, panes, focused, nextCommand, window, props, shared, setShared, closeOverlay } from "herdr";
+import { deliverTranscript } from "./delivery.js";
 
 const DIR = `${home()}/.cache/prompt-composer`;
 // Speech recognition language, passed to the helper (Apple locale id, e.g. en-US, ja-JP).
@@ -384,11 +385,8 @@ export default class PromptComposer extends View {
     run("pane.focus", { terminal: term });
     cx.spawn(async (cx) => {
       const t0 = Date.now();
-      // Claude Code fills its empty prompt with a suggested next message (ghost text);
-      // hc reads that as someone's unfinished draft and holds the send. A key clears it.
-      await hc(["keys", term, "space", "backspace"]).catch(() => null);
-      // "--": the message may start with "-" (a bullet list).
-      const r = await hc(["send", term, "--", msg]).catch((e) => ({ code: -1, stderr: String(e) }));
+      const r = await deliverTranscript(hc, term, msg, () => exec("sleep", ["0.1"]))
+        .catch((e) => ({ code: -1, stderr: String(e) }));
       const t1 = Date.now();
       // hc holds a send while the target's prompt holds someone's unfinished draft; Herdr's hc()
       // stops it after 30 s. Read the prompt line so the message shows what blocked it.
@@ -583,7 +581,7 @@ export default class PromptComposer extends View {
         .when(this.phase !== "idle" && Boolean(this.live), (el) => el.child(div().truncate().text_size(11).text_color(t.muted).child(this.live)))
         .child(h_flex().gap(8).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
           .child(btn("rec", recording ? "Stop recording" : active ? "Starting…" : "Record again", false, (_e, cx) => (this.phase === "idle" ? this.start(cx) : this.stop(cx)), this.phase === "idle" || recording).flex_1())
-          .child(btn("send", "Send", true, (_e, cx) => this.send(cx), Boolean(text) && Boolean(this.target) && !busy).flex_1()))
+          .child(btn("send", "Send", true, (_e, cx) => this.send(cx), Boolean(text) && Boolean(this.target) && !busy && !this.sending).flex_1()))
         .when(Boolean(this.msg), (el) => el.child(div().text_size(11).text_color(t.dim).child(this.msg)));
     }
 
