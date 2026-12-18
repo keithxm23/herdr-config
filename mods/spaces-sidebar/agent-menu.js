@@ -30,12 +30,27 @@ function rows(address, mod) {
   const a = pins.drawn(agents().filter((a) => a.address === address))[0];
   if (!a) return [];
   const unread = marked(address);
+  const codex = a.app === "codex" && !address.includes("/");
   // The toggle key acts on the agent being looked at: its hint belongs on that row only.
   const hint = a.focused ? shortcut(TOGGLE) : "";
   return [
     ...(unread ? [{ label: "Mark as read", icon: `mods/${mod}/read.svg`, hint, act: () => unmark(address) }]
       : a.status === "idle" ? [{ label: "Mark as unread", icon: `mods/${mod}/unread.svg`, hint, act: () => mark(address) }] : []),
     { label: a.pinned ? "Unpin" : "Pin to the top", icon: `mods/workspace-chrome/${a.pinned ? "pin-off" : "pin"}.svg`, act: () => pins.toggle(a) },
+    ...(codex && (a.status === "idle" || a.status === "done") ? [{
+      label: "Archive session",
+      icon: "mods/workspace-chrome/archive.svg",
+      async act() {
+        run("layout.select", { stack: "main", child: "transcript" });
+        run("pane.focus", { terminal: address });
+        try {
+          const result = await hc(["send", "--if", "idle", address, "--", "/archive"]);
+          if (result.code !== 0) throw new Error((result.stderr || result.stdout || "Could not open Codex’s archive confirmation").trim());
+        } catch (e) {
+          notify({ title: "Archive failed", body: String(e.message ?? e), level: "error" });
+        }
+      },
+    }] : []),
     ...((a.app === "copilot" || a.app === "claude-code") && a.status === "idle" ? [{
       label: "Archive session",
       icon: "mods/workspace-chrome/archive.svg",

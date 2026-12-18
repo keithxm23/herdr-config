@@ -47,7 +47,8 @@ details.
 - The **Agents** button in the main tab toolbar opens a full-size central agent browser with larger
   cards, status, space, model, effort, machine, helper, timing, and live usage details. Clicking a
   card focuses that agent's transcript; **Back to chat** returns to the central transcript. Idle
-  Copilot and Claude sessions can be archived from their card. A collapsible archived-agents table
+  Copilot, Claude, and local Codex sessions can be archived from their card. Codex opens its own
+  confirmation in the transcript. A collapsible archived-agents table
   lists saved inactive sessions and offers **Unarchive** to resume them. Cards with running
   sub-agents expose an expandable helper list with live status and transcript snippets; cards with
   none say `0 helpers`. Choosing a helper focuses or peeks its session.
@@ -73,14 +74,16 @@ details.
 ### Session Archive
 
 - A dedicated **Archive** space contains a searchable Session Archive browser for completed work.
-- The browser indexes the full local Copilot session database, local Claude Code JSONL sessions,
-  enriches recent Copilot entries with CLI metadata, and includes remote Mission Control sessions
-  when available.
+- The browser reads the local Copilot session database, local Claude Code JSONL sessions, and
+  local Codex history, including sessions archived from Codex itself. It enriches recent Copilot
+  entries with CLI metadata and includes remote Mission Control sessions when available.
 - New and existing Copilot sessions automatically enter the archive index when Copilot saves their
   session state. Right-clicking an idle Copilot agent offers **Archive session**, which exits cleanly
   while retaining its history.
 - **Resume** focuses the session if it is already live in Herdr; otherwise it opens in the matching
   workspace space, or creates a project space when no match exists.
+- For an archived Codex session, **Unarchive and resume** restores it in Codex and opens it in Herdr.
+  If the original working directory is gone, Herdr opens it from your home directory.
 - Copilot and Claude sessions use their native `--resume` mechanisms. Archive and resume are state
   transitions over agent history—not copies. No conversation data is duplicated into this
   repository.

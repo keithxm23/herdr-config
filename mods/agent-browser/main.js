@@ -1,7 +1,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState } from "gpui-base";
 import { agents, checking, hc, home, layout, nextCommand, notify, readTextFile, run, shared, spaces, terminals, theme } from "herdr";
-import { liveSessions, loadSessions, openSession, resumeId } from "./archive-data.js";
+import { liveSessions, loadSessions, openSession, resumeId, sessionAgent } from "./archive-data.js";
 
 const STACK = "main";
 const TRANSCRIPT = "transcript";
@@ -127,7 +127,10 @@ export default class AgentBrowser extends View {
     cx.spawn(async cx => {
       for (;;) {
         const command = await nextCommand();
-        if (command === "open") select(BROWSER);
+        if (command === "open") {
+          select(BROWSER);
+          if (this.archivedOpen) this.refreshArchive(cx);
+        }
         else if (command === "close") select(TRANSCRIPT);
         cx.notify();
       }
@@ -225,7 +228,7 @@ export default class AgentBrowser extends View {
     if (this.archiveLoading) return;
     this.archiveLoading = true;
     cx.notify();
-    loadSessions({ includeRemote: false, includeLocalList: false, limit: 100 }).then(result => {
+    loadSessions({ includeRemote: false, includeLocalList: false, archivedCodexOnly: true, limit: 100 }).then(result => {
       this.archived = result.sessions;
       this.archiveFailed = result.warning;
       this.archiveLoaded = true;
@@ -241,42 +244,49 @@ export default class AgentBrowser extends View {
     });
   }
 
-  archive(a, cx) {
+  async archive(a, cx) {
     if (this.archiving.has(a.address)) return;
     this.archiving.add(a.address);
     cx.notify();
-    hc(["send", a.address, "--", "/exit"]).then(() => {
-      notify({
-        title: "Session archived",
-        body: `${a.program?.name || "Agent"} session remains available below.`,
-        level: "success",
-      });
-      cx.timer.after(1500, cx => this.refreshArchive(cx));
-    }).catch(e => {
+    try {
+      if (a.app === "codex") {
+        select(TRANSCRIPT);
+        run("pane.focus", { terminal: a.address });
+        const result = await hc(["send", "--if", "idle", a.address, "--", "/archive"]);
+        if (result.code !== 0) throw new Error((result.stderr || result.stdout || "Could not open Codex’s archive confirmation").trim());
+      } else {
+        await hc(["send", a.address, "--", "/exit"]);
+        notify({
+          title: "Session archived",
+          body: `${a.program?.name || "Agent"} session remains available below.`,
+          level: "success",
+        });
+        cx.timer.after(1500, cx => this.refreshArchive(cx));
+      }
+    } catch (e) {
       notify({ title: "Archive failed", body: String(e.message ?? e), level: "error" });
-    }).finally(() => {
+    } finally {
       this.archiving.delete(a.address);
       cx.notify();
-    });
+    }
   }
 
   archivedRows() {
     const live = liveSessions();
     const inactive = this.archived.filter(session => {
       const id = resumeId(session);
-      return id && !live.has(id);
+      return id && (session.archived || !live.has(id));
     });
     const query = this.archiveQuery.value().trim().toLowerCase();
     if (!query) return inactive;
     return inactive.filter(session => {
-      const agent = session.source === "claude" ? "Claude" : session.source === "remote" ? "Copilot Cloud" : "Copilot";
       return [
         session.name,
         session.cwd,
         session.repository,
         session.branch,
         session.source,
-        agent,
+        sessionAgent(session),
         resumeId(session),
       ].some(value => String(value ?? "").toLowerCase().includes(query));
     });
@@ -357,7 +367,8 @@ export default class AgentBrowser extends View {
       .when(kids.length > 0 && this.expandedHelpers.has(a.address), el => el.child(v_flex()
         .gap(4).pt(10).border_t(1).border_color(t.border)
         .children(kids.map(kid => this.helperRow(t, kid)))))
-      .when(a.status === "idle" && (a.app === "copilot" || a.app === "claude-code"), el => el.child(
+      .when((a.status === "idle" && (a.app === "copilot" || a.app === "claude-code"))
+        || (a.app === "codex" && !a.address.includes("/") && (a.status === "idle" || a.status === "done")), el => el.child(
         h_flex().id(`archive-agent-${a.address}`).h(30).px(10).gap(7).items_center().justify_center().rounded(7)
           .bg(t.raised).text_size(12).text_color(this.archiving.has(a.address) ? t.dim : t.muted)
           .cursor_pointer().hover(s => s.bg(t.hover).text_color(t.foreground))
@@ -408,9 +419,10 @@ export default class AgentBrowser extends View {
 
   archiveTable(t) {
     const rows = this.archivedRows();
+    const live = liveSessions();
     const total = this.archived.filter(session => {
       const id = resumeId(session);
-      return id && !liveSessions().has(id);
+      return id && (session.archived || !live.has(id));
     }).length;
     const heading = h_flex().id("archived-agents-toggle").h(42).px(18).gap(9).items_center().rounded_t(10)
       .bg(t.surface).border_b(1).border_color(t.border).cursor_pointer()
@@ -446,7 +458,7 @@ export default class AgentBrowser extends View {
       const id = resumeId(session);
       const project = (session.repository || session.cwd || "Home").replace(/\/+$/, "").split("/").pop() || "Home";
       const name = session.name || id || "Unnamed session";
-      const agent = session.source === "claude" ? "Claude" : session.source === "remote" ? "Copilot Cloud" : "Copilot";
+      const agent = sessionAgent(session);
       return h_flex().id(`archived-agent-${id}`).min_h(40).px(12).py(6).gap(10).items_center()
         .border_b(1).border_color(t.border).text_size(11.5)
         .hover(s => s.bg(t.hover))
@@ -457,10 +469,14 @@ export default class AgentBrowser extends View {
         .child(h_flex().w(88).flex_none()
           .child(div().id(`unarchive-${id}`).px(8).py(3).rounded(5).bg(t.raised).text_size(11)
             .text_color(t.foreground).cursor_pointer().hover(s => s.bg(t.selected))
-            .on_click(() => {
-              openSession(session);
+            .on_click((_e, cx) => cx.spawn(async cx => {
+              if (!await openSession(session)) return;
+              if (session.source === "codex") {
+                this.archived = this.archived.filter(entry => entry !== session);
+                this.refreshArchive(cx);
+              }
               select(TRANSCRIPT);
-            }).child("Unarchive")));
+            })).child("Unarchive")));
     });
     return v_flex().mt(8).mx(18).mb(18).rounded(10).overflow_hidden().border_1().border_color(t.border)
       .child(heading)

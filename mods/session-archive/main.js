@@ -1,9 +1,10 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { theme, window, checking, props, closeOverlay } from "herdr";
-import { loadSessions, liveSessions, openSession, resumeId } from "./archive-data.js";
+import { loadSessions, liveSessions, openSession, resumeId, sessionAgent } from "./archive-data.js";
 
 const ARCHIVE_NAME = "Archive";
+const ICON = { codex: "icons/codex.svg", claude: "icons/claude.svg", remote: "icons/gh.svg" };
 
 function dateLabel(value) {
   if (!value) return "";
@@ -21,7 +22,7 @@ export default class SessionArchive extends View {
     this.query = InputState.new({ value: "", placeholder: "Search sessions, projects, branches, or folders" });
     this.query.on("change", (_e, cx) => cx.notify());
     this.sessions = [];
-    this.loading = true;
+    this.loading = false;
     this.failed = null;
     this.handle = cx.focus_handle();
     if (checking()) return;
@@ -29,7 +30,7 @@ export default class SessionArchive extends View {
   }
 
   async refresh(cx) {
-    if (this.loading && this.sessions.length) return;
+    if (this.loading) return;
     this.loading = true;
     cx.notify();
     try {
@@ -56,8 +57,13 @@ export default class SessionArchive extends View {
     ].some((value) => String(value ?? "").toLowerCase().includes(q)));
   }
 
-  open(session) {
-    openSession(session);
+  async open(session, cx) {
+    if (!await openSession(session)) return;
+    if (session.source === "codex") {
+      session.archived = false;
+      if (props()?.overlay) closeOverlay(props().overlay);
+      else cx.notify();
+    }
   }
 
   render() {
@@ -76,20 +82,21 @@ export default class SessionArchive extends View {
         .text_color(t.dim).hover((s) => s.bg(t.hover)).tooltip("Close").on_click(() => closeOverlay(props().overlay)).child("×")));
     const rows = sessions.map((session) => {
       const id = resumeId(session);
-      const current = id ? live.get(id) : null;
+      const current = id && !session.archived ? live.get(id) : null;
       const name = session.name || id || "Unnamed session";
       return h_flex().id(`session-${id || name}`).flex_none().min_h(44).px(14).py(7).gap(10).items_center()
         .border_b(1).border_color(t.border).hover((s) => s.bg(t.hover))
-        .child(svg(session.source === "claude" ? "icons/claude.svg" : session.source === "remote" ? "icons/gh.svg" : "icons/copilot.svg").size(15).flex_none().text_color(t.muted))
+        .child(svg(ICON[session.source] ?? "icons/copilot.svg").size(15).flex_none().text_color(t.muted))
         .child(v_flex().flex_1().min_w(0).gap(2)
           .child(div().truncate().text_size(12).font_medium().text_color(current ? t.foreground : t.foreground).child(name))
           .child(div().truncate().text_size(10.5).text_color(t.dim)
-            .child([basename(session.repository || session.cwd), session.branch, dateLabel(session.modifiedAt), session.source].filter(Boolean).join(" · "))))
+            .child([basename(session.repository || session.cwd), session.branch, dateLabel(session.modifiedAt),
+              sessionAgent(session), session.archived ? "Archived" : null].filter(Boolean).join(" · "))))
         .when(Boolean(current), (el) => el.child(div().px(7).py(2).rounded(4).bg(t.working + "22").text_size(10).text_color(t.working).child("Live")))
         .child(div().id(`open-${id || name}`).px(9).py(4).rounded(5).cursor_pointer().text_size(11)
           .bg(id ? t.raised : t.chrome).text_color(id ? t.foreground : t.dim)
-          .when(Boolean(id), (el) => el.hover((s) => s.bg(t.selected)).on_click(() => this.open(session)))
-          .child(current ? "Focus" : "Resume"));
+          .when(Boolean(id), (el) => el.hover((s) => s.bg(t.selected)).on_click((_e, cx) => cx.spawn(cx => this.open(session, cx))))
+          .child(current ? "Focus" : session.archived ? "Unarchive and resume" : "Resume"));
     });
     return v_flex().id("session-archive").track_focus(this.handle).size_full().bg(t.chrome).text_color(t.foreground)
       .on_key_down((e, cx) => {

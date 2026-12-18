@@ -1,6 +1,24 @@
-import { exec, home, notify, panes, run, spaces, terminals } from "herdr";
+import { exists } from "fs/promises";
+import { appHome, exec, home, notify, panes, run, spaces, terminals } from "herdr";
+
+const opening = new Set();
+
+export function sessionAgent(session) {
+  return { codex: "Codex", claude: "Claude", remote: "Copilot Cloud" }[session.source] ?? "Copilot";
+}
 
 export function idFromTerminal(terminal) {
+  try {
+    const task = JSON.parse(terminal.labels?.["powertools.tasks"] ?? "null");
+    if (task?.kind === "codex" && task.pid === terminal.foreground?.pid && task.session) return task.session;
+  } catch { /* A terminal can have an old or missing label. */ }
+  for (const args of [terminal.foreground?.argv ?? [], terminal.argv ?? []]) {
+    const resume = args.findIndex(arg => arg === "resume");
+    if (resume > 0 && args.slice(0, resume).some(arg => /(?:^|[\\/])codex(?:\.js|\.exe)?$/i.test(arg))) {
+      const id = args[resume + 1];
+      if (id && !id.startsWith("-")) return id;
+    }
+  }
   const argv = [...(terminal.foreground?.argv ?? []), ...(terminal.argv ?? [])];
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--session-id" || argv[i] === "--resume" || argv[i] === "-r") return argv[i + 1] ?? null;
@@ -20,13 +38,22 @@ function basename(path) {
 export function liveSessions() {
   const live = new Map();
   for (const terminal of terminals()) {
+    if (terminal.state !== "live") continue;
     const id = idFromTerminal(terminal);
-    if (id && terminal.state === "live") live.set(id, terminal);
+    if (id) live.set(id, terminal);
   }
   return live;
 }
 
-export async function loadSessions({ includeRemote = true, includeLocalList = true, limit = 500 } = {}) {
+async function codexSessions(scope, value) {
+  const result = await exec("node", [`${appHome()}/mods/session-archive/codex-sessions.mjs`, scope, String(value)], {
+    cwd: home(), timeout: 25_000,
+  });
+  if (result.code !== 0) throw new Error((result.stderr || result.stdout || "Codex session command failed").trim());
+  return JSON.parse(result.stdout || "[]");
+}
+
+export async function loadSessions({ includeRemote = true, includeLocalList = true, archivedCodexOnly = false, limit = 500 } = {}) {
   const count = Math.max(1, Math.min(500, Number(limit) || 100));
   const listed = async source => {
     const result = await exec("copilot", ["sessions", "list", source, "--json", "--limit", String(count)], {
@@ -42,55 +69,83 @@ export async function loadSessions({ includeRemote = true, includeLocalList = tr
     if (result.code !== 0) throw new Error((result.stderr || result.stdout || "local index").trim());
     return JSON.parse(result.stdout || "[]");
   });
-  let remoteFailure = null;
-  const remote = includeRemote ? listed("--remote").catch(e => {
-    remoteFailure = String(e.message ?? e);
-    return [];
-  }) : Promise.resolve([]);
-  const local = includeLocalList ? listed("--local") : Promise.resolve([]);
-  const claude = exec("python3", [`${home()}/.config/herdr-app/mods/session-archive/claude_sessions.py`], {
+  const claude = exec("python3", [`${appHome()}/mods/session-archive/claude_sessions.py`], {
     cwd: home(), timeout: 30000,
+  }).then(result => {
+    if (result.code !== 0) throw new Error((result.stderr || result.stdout || "Claude session index failed").trim());
+    return JSON.parse(result.stdout || "{}").sessions ?? [];
   });
-  const lists = await Promise.all([index, local, remote]);
-  const claudeResult = await claude;
-  if (claudeResult.code === 0) lists.push(JSON.parse(claudeResult.stdout || "{}").sessions ?? []);
+  const codex = codexSessions(archivedCodexOnly ? "archived" : "all", count);
+  const sources = [["Copilot index", index], ["Claude sessions", claude], ["Codex sessions", codex]];
+  if (includeLocalList) sources.push(["Local Copilot sessions", listed("--local")]);
+  if (includeRemote) sources.push(["Remote sessions", listed("--remote")]);
+  const results = await Promise.allSettled(sources.map(([, promise]) => promise));
+  const warnings = [];
   const byId = new Map();
-  for (const session of lists.flat()) {
-    const key = resumeId(session) || `${session.source}:${session.name}:${session.modifiedAt}`;
-    if (!byId.has(key) || new Date(session.modifiedAt ?? 0) > new Date(byId.get(key).modifiedAt ?? 0)) {
-      byId.set(key, session);
+  let codexList = [];
+  for (const [i, result] of results.entries()) {
+    if (result.status === "rejected") {
+      warnings.push(`${sources[i][0]} unavailable: ${result.reason?.message ?? result.reason}`);
+      continue;
+    }
+    if (sources[i][1] === codex) {
+      codexList = result.value;
+      continue;
+    }
+    for (const session of result.value) {
+      const key = resumeId(session) || `${session.source}:${session.name}:${session.modifiedAt}`;
+      if (!byId.has(key) || new Date(session.modifiedAt ?? 0) > new Date(byId.get(key).modifiedAt ?? 0)) {
+        byId.set(key, session);
+      }
     }
   }
+  const newestFirst = (a, b) => String(b.modifiedAt).localeCompare(String(a.modifiedAt));
   return {
-    sessions: [...byId.values()]
-      .sort((a, b) => String(b.modifiedAt).localeCompare(String(a.modifiedAt)))
-      .slice(0, count),
-    warning: remoteFailure ? `Remote sessions unavailable: ${remoteFailure}` : null,
+    sessions: [...[...byId.values()].sort(newestFirst).slice(0, count), ...codexList].sort(newestFirst),
+    warning: warnings.join(" · ") || null,
   };
 }
 
-export function openSession(session) {
+export async function openSession(session) {
   const id = resumeId(session);
-  if (!id) {
+  if (!id || opening.has(id)) return false;
+  opening.add(id);
+  try {
+    const archivedCodex = session.source === "codex" && session.archived;
+    if (archivedCodex) {
+      await codexSessions("restore", id);
+    } else {
+      const live = liveSessions().get(id);
+      if (live) {
+        run("pane.focus", { terminal: live.address });
+        return true;
+      }
+    }
+    await launchSession(session, id);
+    return true;
+  } catch (error) {
     notify({
       title: "Session cannot be resumed",
-      body: "Copilot did not return a resume ID or task ID.",
+      body: String(error.message ?? error),
       level: "error",
     });
-    return;
+    return false;
+  } finally {
+    opening.delete(id);
   }
-  const live = liveSessions().get(id);
-  if (live) {
-    run("pane.focus", { terminal: live.address });
-    return;
-  }
-  const argv = session.source === "claude" ? ["claude", "--resume", id] : ["copilot", "--resume", id];
-  const folder = session.cwd || home();
-  const space = spaces().find(candidate => candidate.folder === folder
-    || panes().some(pane => pane.cwd === folder && spaces().some(owner =>
-      owner.id === candidate.id && owner.tabs.some(tab => tab.id === pane.tab))));
+}
+
+async function launchSession(session, id) {
+  const codex = session.source === "codex";
+  const argv = codex ? ["codex", "resume", id]
+    : [session.source === "claude" ? "claude" : "copilot", "--resume", id];
+  let folder = session.cwd || home();
+  if (codex && !await exists(folder)) folder = home();
+  const allPanes = panes();
+  const space = spaces().find(candidate => (!codex || !candidate.machine) && (candidate.folder === folder
+    || allPanes.some(pane => pane.cwd === folder && candidate.tabs.some(tab => tab.id === pane.tab))));
   if (space) {
-    run("tab.new", { space: space.id, name: session.name || "Resumed session", folder, argv });
+    run("tab.new", { space: space.id, name: session.name || "Resumed session", folder, argv, ...(codex ? { focus: true } : {}) });
     return;
   }
   run("space.new", {
