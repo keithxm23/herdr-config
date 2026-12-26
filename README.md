@@ -45,7 +45,9 @@ details.
 - Session titles use a small two-line layout with an ellipsis and preserve the full title on hover.
 - The Agents heading exposes the compact alias legend on hover.
 - The **Agents** button in the main tab toolbar opens a full-size central agent browser with larger
-  cards, status, space, model, effort, machine, helper, timing, and live usage details. Clicking a
+  cards, status, space, model, effort, machine, helper, timing, and live usage details. Cards are
+  grouped in a box bordered and tinted with their space's color; spaces and the cards within them
+  are ordered most recently active first. Clicking a
   card focuses that agent's transcript; **Back to chat** returns to the central transcript. Idle
   Copilot, Claude, and local Codex sessions can be archived from their card. Codex opens its own
   confirmation in the transcript. A collapsible archived-agents table

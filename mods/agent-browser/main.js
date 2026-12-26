@@ -1,6 +1,6 @@
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState } from "gpui-base";
-import { agents, checking, hc, home, layout, nextCommand, notify, readTextFile, run, shared, spaces, terminals, theme } from "herdr";
+import { agents, checking, hc, home, layout, nextCommand, notify, readTextFile, run, shared, terminals, theme } from "herdr";
 import { liveSessions, loadSessions, openSession, resumeId, sessionAgent } from "./archive-data.js";
 
 const STACK = "main";
@@ -17,7 +17,27 @@ const COLORS = {
   ansi6: "#22a99a",
 };
 const LABEL = { blocked: "Needs you", done: "Done", working: "Working", idle: "Idle" };
-const RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
+
+// A space's avatar color, as the spaces sidebar draws its lettered square.
+function spaceColor(id) {
+  const token = shared("space.colors")?.[id] ?? "ansi6";
+  return COLORS[token] ?? token;
+}
+
+// Most recently active first: the last state change (started, finished, needs you), then seq.
+function byRecent(a, b) {
+  return (b.since ?? 0) - (a.since ?? 0) || b.seq - a.seq;
+}
+
+// Agents split by space, most recent first. The space whose latest agent is most recent leads.
+function bySpace(sorted) {
+  const groups = new Map();
+  for (const a of sorted) {
+    if (!groups.has(a.space)) groups.set(a.space, { id: a.space, name: a.space_name, agents: [] });
+    groups.get(a.space).agents.push(a);
+  }
+  return [...groups.values()].sort((a, b) => byRecent(a.agents[0], b.agents[0]));
+}
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -306,12 +326,18 @@ export default class AgentBrowser extends View {
       .text_size(11).text_color(color ?? t.muted).child(value);
   }
 
-  card(t, a, list, all, now) {
+  group(t, g, all, now) {
+    const color = spaceColor(g.id);
+    return h_flex()
+      .id(`agent-space-${g.id}`)
+      .w_full().p(12).gap(14).items_start().flex_wrap()
+      .rounded(14).border_2().border_color(color).bg(color + "24")
+      .accessibility_label(g.name)
+      .children(g.agents.map(a => this.card(t, a, all, now)));
+  }
+
+  card(t, a, all, now) {
     const detail = this.details(a);
-    const allSpaces = list.spaces;
-    const spaceIndex = allSpaces.findIndex(space => space.id === a.space);
-    const colorToken = shared("space.colors")?.[a.space] ?? "ansi6";
-    const spaceColor = COLORS[colorToken] ?? colorToken;
     const kids = this.helperTree(all, a.address);
     const blockedKids = kids.filter(k => k.status === "error").length;
     const machine = a.address.includes("/") ? a.address.split("/")[0] : "This computer";
@@ -338,7 +364,6 @@ export default class AgentBrowser extends View {
           .child(div().truncate().text_size(12).text_color(t.muted).tooltip(a.space_name).child(a.space_name)))
         .child(this.statusMark(t, a.status)))
       .child(h_flex().gap(6).items_center().flex_wrap()
-        .child(this.chip(t, `S${spaceIndex < 0 ? "?" : spaceIndex + 1}`, spaceColor))
         .when(Boolean(detail.model), el => el.child(this.chip(t, detail.model)))
         .when(Boolean(detail.effort), el => el.child(this.chip(t, `${detail.effort} effort`)))
         .when(a.pinned, el => el.child(this.chip(t, "Pinned")))
@@ -495,14 +520,9 @@ export default class AgentBrowser extends View {
   render() {
     const t = theme();
     const list = agents();
-    const allSpaces = spaces();
     const all = terminals();
     const now = Date.now();
-    const sorted = [...list].sort((a, b) =>
-      RANK[b.status] - RANK[a.status]
-      || Number(b.pinned) - Number(a.pinned)
-      || (b.since ?? 0) - (a.since ?? 0)
-      || b.seq - a.seq);
+    const sorted = [...list].sort(byRecent);
     const needs = sorted.filter(a => a.status === "blocked").length;
     const body = find(layout(), "main")?.active;
     if (body !== BROWSER) return div().size_full();
@@ -525,8 +545,8 @@ export default class AgentBrowser extends View {
       .when(sorted.length === 0, el => el.child(this.archiveTable(t)))
       .when(sorted.length > 0, el => el.child(div().id("agent-browser-scroll").flex_1().min_h(0).overflow_y_scrollbar().mode("hover")
         .child(v_flex().min_h(0)
-          .child(h_flex().p(18).gap(14).items_start().flex_wrap()
-            .children(sorted.map(a => this.card(t, a, { spaces: allSpaces }, all, now))))
+          .child(v_flex().p(18).gap(14)
+            .children(bySpace(sorted).map(g => this.group(t, g, all, now))))
           .child(this.archiveTable(t)))));
   }
 }
