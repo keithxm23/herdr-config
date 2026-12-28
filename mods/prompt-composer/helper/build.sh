@@ -16,7 +16,7 @@ cleanup() {
 trap cleanup EXIT
 mkdir -p "$tmp/Contents/MacOS"
 cp "$src/Info.plist" "$tmp/Contents/Info.plist"
-swiftc -O -swift-version 5 -o "$tmp/Contents/MacOS/VoiceInput" "$src/VoiceInput.swift" || {
+swiftc -target "$(uname -m)-apple-macosx26.0" -O -swift-version 5 -o "$tmp/Contents/MacOS/VoiceInput" "$src/VoiceInput.swift" || {
   echo "swiftc failed. Command Line Tools older than macOS 26 lack SpeechAnalyzer: update them in System Settings > General > Software Update (or softwareupdate --list)." >&2
   exit 4
 }

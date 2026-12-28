@@ -121,8 +121,32 @@ transcription run in a small helper app, `VoiceInput.app` (Apple SpeechAnalyzer,
 stored here: `mods/prompt-composer/helper/build.sh` builds it with `swiftc` into
 `~/.cache/prompt-composer/` **the first time you use it**. Requirements:
 
-- macOS 26 or newer, or Command Line Tools new enough to provide the SpeechAnalyzer SDK
+- macOS 26 or newer and Command Line Tools new enough to provide the SpeechAnalyzer SDK
   (`xcode-select --install`, or update via System Settings > General > Software Update).
   Older tools fail with a `swiftc failed` message.
 - Microphone permission: allow *VoiceInput* in System Settings > Privacy & Security > Microphone,
   then press Record again.
+
+### If VoiceInput fails to launch with error -10825
+
+On a Mac mini running macOS 27.3.1, Swift defaulted to a minimum macOS version of 28.0.
+macOS refused to launch the helper even though its `Info.plist` listed 26.0. The build script
+now explicitly targets macOS 26 on the Mac's native architecture to match SpeechAnalyzer's
+minimum OS version.
+
+Compare the running version with the executable's `minos` value:
+
+```sh
+sw_vers -productVersion
+otool -l ~/.cache/prompt-composer/VoiceInput.app/Contents/MacOS/VoiceInput | grep -A5 LC_BUILD_VERSION
+```
+
+If `minos` is higher, install the updated config first. Prompt Composer reuses an existing
+helper, so quit Herdr and move the cached app aside to force a rebuild:
+
+```sh
+app="$HOME/.cache/prompt-composer/VoiceInput.app"
+mv "$app" "$app.bak-$(date +%Y%m%d-%H%M%S)"
+```
+
+Reopen Herdr and select **Dictate prompt**. The rebuilt helper should report `minos 26.0`.
