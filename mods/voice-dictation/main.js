@@ -1,8 +1,8 @@
 import { View, div, svg } from "gpui-kit";
-import { openOverlay, theme } from "herdr";
+import { checking, nextCommand, run, openOverlay, theme } from "herdr";
 
 // Dock-style magnification: the button grows as the pointer approaches it.
-// The layout slot is fixed (28px), so the growth stays inside it.
+// The layout slot is fixed, so the growth stays inside it.
 const RADIUS = 110;     // px from the button centre where the effect starts
 const ICON_MIN = 13;    // resting icon size (unchanged look)
 const ICON_MAX = 25;
@@ -12,6 +12,27 @@ const STEPS = 20;       // quantise so we only re-render on visible changes
 export default class VoiceDictation extends View {
   mag = 0; // 0 = resting, 1 = pointer on the button
   box = { width: 28, height: 28 };
+
+  init(_props, cx) {
+    if (checking()) return;
+    cx.spawn(async () => {
+      for (;;) {
+        const command = await nextCommand();
+        if (command === "closed") this.open = false;
+        if (command === "toggle") this.toggle();
+      }
+    });
+  }
+
+  toggle() {
+    // Reopening a keyed window replaces it and loses any edits.
+    if (this.open) return run("prompt-composer.toggle");
+    openOverlay({
+      mod: "prompt-composer", kind: "window", key: "voice-dictation",
+      width: 420, height: 310, props: { compact: true, autoRecord: true }
+    });
+    this.open = true;
+  }
 
   track(e, cx) {
     const b = e.bounds;
@@ -38,21 +59,15 @@ export default class VoiceDictation extends View {
       .flex().items_center().justify_center()
       .bg(t.chrome).text_color(t.accent)
       .cursor_pointer()
-      .tooltip("Dictate a prompt")
-      .on_window_mouse_move((e, cx) => this.track(e, cx))
-      .on_click(() => openOverlay({
-        mod: "prompt-composer",
-        kind: "window",
-        key: "voice-dictation",
-        width: 420,
-        height: 280,
-        props: { compact: true, autoRecord: true }
-      }))
-      .when(m > 0, (el) => el.child(
-        div().absolute()
-          .left((this.box.width - puck) / 2).top((this.box.height - puck) / 2)
-          .size(puck).rounded_full().bg(t.hover).opacity(Math.min(1, 0.35 + m))
-      ))
-      .child(svg("mods/voice-dictation/mic.svg").size(icon));
+      .tooltip("Dictate a prompt (⌘⇧R)")
+      .on_click(() => this.toggle())
+      .child(div().w(28).h(28).relative().flex().items_center().justify_center()
+        .on_window_mouse_move((e, cx) => this.track(e, cx))
+        .when(m > 0, (el) => el.child(
+          div().absolute().left((28 - puck) / 2).top((28 - puck) / 2)
+            .size(puck).rounded_full().bg(t.hover).opacity(Math.min(1, 0.35 + m))
+        ))
+        .child(svg("mods/voice-dictation/mic.svg").size(icon)))
+      .child(div().text_size(11).text_color(t.muted).child("⌘⇧R"));
   }
 }

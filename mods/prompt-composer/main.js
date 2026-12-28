@@ -20,6 +20,7 @@ const REFINER = "auto";
 const CODEX_MODEL = "";
 const APP = `${DIR}/VoiceInput.app`;
 const MAX_SECONDS = 300;
+const SEND_KEYS = ["cmd-shift-enter", "cmd-enter"];
 // This mod's own folder. Herdr has no API for it: if the mod is installed under another
 // name, change "prompt-composer" here too.
 const MOD = `${appHome()}/mods/prompt-composer`;
@@ -109,6 +110,7 @@ export default class PromptComposer extends View {
     this.text = TextareaState.new({ value: "", placeholder: "Type a message, or record / screenshot", rows: 2 });
     this.text.set_auto_grow(2, 8);
     this.text.on("change", (_e, cx) => cx.notify());
+    this.text.on("focus", (_e, cx) => { this.control = "text"; cx.notify(); });
     // The textarea fires "submit" on every Enter; `secondary` is ⌘, `shift` is Shift. Plain Enter adds a line.
     this.text.on("submit", (e, cx) => { if (e?.secondary || e?.shift) this.sendKey(cx); });
     this.pickOpen = false;           // target picker expanded
@@ -118,7 +120,20 @@ export default class PromptComposer extends View {
     this.filter.on("change", (_e, cx) => cx.notify());
     this.target = this.defaultTarget();
     this.h = cx.focus_handle();
+    this.control = "text";
+    this.buttons = { rec: cx.focus_handle(), send: cx.focus_handle(), close: cx.focus_handle() };
+    this.launched = Boolean(p.autoRecord);
     if (checking()) return;
+    // Override pane zoom only on the dictation focus path. Native inputs
+    // consume their own shortcuts, so bind at the input level too.
+    cx.bind_keys([
+      ...Object.entries({ tab: "next", "shift-tab": "previous", escape: "dismiss" })
+        .map(([keystroke, name]) => ({
+          keystroke, context: "Dictation > Input", action: "prompt-composer." + name,
+        })),
+      ...["Dictation", "Dictation > Input"].flatMap(context =>
+        SEND_KEYS.map(keystroke => ({ keystroke, context, action: "prompt-composer.send" }))),
+    ]);
     // While a recording finishes or a refine runs, redraw twice a second so the status line
     // shows the current step and elapsed time (otherwise the wait looks stuck).
     cx.timer.every(500, (cx) => this.tick(cx));
@@ -127,12 +142,59 @@ export default class PromptComposer extends View {
     cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand();
-        if (c === "focus") this.h.focus();
+        if (c === "focus") this.focusControl("text", cx);
+        if (c === "toggle") this.toggle(cx);
+        if (c === "dismiss") this.dismiss();
+        if (c === "send") this.sendKey(cx);
+        if (c === "next" || c === "previous") this.moveFocus(c === "next" ? 1 : -1, cx);
         cx.notify();
       }
     });
     cx.spawn(async (cx) => this.watchShots(cx));
-    if (p.autoRecord) cx.timer.after(150, (cx) => this.start(cx));
+    if (this.launched) {
+      cx.timer.after(30, (cx) => { if (!this.closed) this.focusControl("text", cx); });
+      this.start(cx);
+    }
+  }
+
+  controls() {
+    const idle = this.phase === "idle" && !this.refining && !this.building && !this.sending;
+    const order = ["text"];
+    if (idle || this.phase === "recording" || this.phase === "starting") order.push("rec");
+    if (idle && this.target && this.text.value().trim()) order.push("send");
+    return [...order, "close"];
+  }
+
+  focusControl(name, cx) {
+    this.control = name;
+    (name === "text" ? this.text : this.buttons[name]).focus();
+    cx.notify();
+  }
+
+  moveFocus(step, cx) {
+    const order = this.controls();
+    const index = Math.max(0, order.indexOf(this.control));
+    this.focusControl(order[(index + step + order.length) % order.length], cx);
+  }
+
+  toggle(cx) {
+    if (!this.controls().includes("rec")) return;
+    this.focusControl("text", cx);
+    if (this.phase === "idle") this.start(cx);
+    else this.stop(cx);
+  }
+
+  keyDown(e, cx) {
+    const key = e.keystroke;
+    const activate = this.control !== "text" && (key === "enter" || key === "space");
+    const send = SEND_KEYS.includes(key);
+    if (!activate && !send && !["escape", "tab", "shift-tab"].includes(key)) return;
+    cx.stop_propagation();
+    if (key === "tab" || key === "shift-tab") return this.moveFocus(key === "tab" ? 1 : -1, cx);
+    if (e.is_held) return;
+    if (key === "escape" || (activate && this.control === "close")) return this.dismiss();
+    if (send || this.control === "send") return this.sendKey(cx);
+    if (activate) this.toggle(cx);
   }
 
   // Screenshots saved into SHOTS from outside Herdr (for example a global hotkey script)
@@ -229,9 +291,15 @@ export default class PromptComposer extends View {
   }
 
   start(cx) {
-    if (checking() || this.phase !== "idle" || this.building) return;
+    if (checking() || this.closed || this.phase !== "idle" || this.building) return;
+    this.set(cx, { phase: "starting" });
     cx.spawn(async (cx) => {
-      if (!(await this.ensureApp(cx))) return;
+      const ready = await this.ensureApp(cx);
+      if (this.closed) return;
+      if (!ready || this.phase === "finishing") {
+        this.set(cx, { phase: "idle" });
+        return;
+      }
       const id = `pc-${Date.now()}`;
       this.set(cx, { phase: "starting", id, live: "", msg: "" });
       this.prefetch = this.screenCtx && this.engine ? this.readScreen(id, this.target) : null;
@@ -247,6 +315,7 @@ export default class PromptComposer extends View {
       if (this.id !== id) return;
       const status = (await read(`${DIR}/${id}.status`)).trim();
       const live = await read(`${DIR}/${id}.live.txt`);
+      if (this.closed || this.id !== id) return;
       if (status.startsWith("error")) {
         const msg = /permission/.test(status)
           ? "No microphone access: turn on VoiceInput in System Settings > Privacy & Security > Microphone, then press Record again"
@@ -269,10 +338,11 @@ export default class PromptComposer extends View {
     this.stopAt = null;
     const text = (await read(`${DIR}/${id}.final.txt`)).trim();
     await exec("rm", ["-f", ...["live.txt", "final.txt", "status", "stop"].map((e) => `${DIR}/${id}.${e}`)]).catch(() => null);
+    if (this.closed) return;
     const before = this.text.value().trim();
     if (text) this.text.set_value(before ? `${before}\n${text}` : text);
     this.set(cx, { phase: "idle", id: null, live: "", msg: "" });
-    this.text.focus();
+    this.focusControl("text", cx);
     // No rewrite coming (empty, or auto off): drop the screen read at the start.
     const auto = this.autoRefine && Boolean(this.engine);
     if (!text || !auto) { exec("rm", ["-f", `${DIR}/${id}.screen.txt`]).catch(() => null); this.prefetch = null; }
@@ -324,10 +394,12 @@ export default class PromptComposer extends View {
   }
 
   stop(cx) {
-    if (!this.id || this.phase === "finishing") return;
+    if (this.phase !== "starting" && this.phase !== "recording") return;
+    const id = this.id;
     this.set(cx, { phase: "finishing" });
+    if (!id) return;
     this.stopAt = Date.now(); // stop click -> transcript ready, for the ⏱ line
-    cx.spawn(async () => { await exec("touch", [`${DIR}/${this.id}.stop`]).catch(() => null); });
+    cx.spawn(async () => { await exec("touch", [`${DIR}/${id}.stop`]).catch(() => null); });
   }
 
   // Interactive capture (drag a region, or Space to pick a window); Esc cancels.
@@ -365,7 +437,7 @@ export default class PromptComposer extends View {
     return text ? `${text}\n\n${lines}` : `Please look at this screenshot:\n${lines}`;
   }
 
-  // ⌘Enter or Shift+Enter in the text box: Send, when the button would be enabled.
+  // Keyboard shortcuts: Send, when the button would be enabled.
   sendKey(cx) {
     if (this.phase !== "idle" || this.refining || this.building) return;
     this.send(cx);
@@ -405,7 +477,7 @@ export default class PromptComposer extends View {
       const secs = ((t1 - t0) / 1000).toFixed(1);
       this.set(cx, { sending: false });
       this.flash(cx, `Sent at ${new Date().toTimeString().slice(0, 5)} (${secs} s)`);
-      if (this.compact && this.overlay) closeOverlay(this.overlay);
+      if (this.compact && this.overlay) this.closeWindow();
     });
   }
 
@@ -520,7 +592,20 @@ export default class PromptComposer extends View {
     });
   }
 
+  notifyLauncher() {
+    if (!this.launched) return;
+    this.launched = false;
+    run("voice-dictation.closed");
+  }
+
+  closeWindow() {
+    this.notifyLauncher();
+    if (this.overlay) closeOverlay(this.overlay);
+  }
+
   async close(_cx) {
+    this.closed = true;
+    this.notifyLauncher();
     this.watch?.cancel?.();
     this.shotWatch?.cancel?.();
     if (this.id) await exec("touch", [`${DIR}/${this.id}.stop`]);
@@ -528,11 +613,15 @@ export default class PromptComposer extends View {
   }
 
   async dismiss() {
+    if (this.closed) return;
+    this.closed = true;
     if (this.id) {
-      await exec("touch", [`${DIR}/${this.id}.stop`]).catch(() => null);
+      const id = this.id;
       this.id = null;
+      await exec("touch", [`${DIR}/${id}.stop`]).catch(() => null);
     }
-    if (this.overlay) closeOverlay(this.overlay);
+    if (this.target) run("pane.focus", { terminal: this.target });
+    this.closeWindow();
   }
 
   // A side panel: sections split by borders, a status header (dot + bold line),
@@ -558,13 +647,14 @@ export default class PromptComposer extends View {
 
     if (this.compact) {
       const recording = this.phase === "recording";
+      const controls = this.controls();
+      const ring = (id, normal) => this.control === id ? t.accent : normal;
+      const hint = (keys, label) => h_flex().items_center().gap(4)
+        .child(div().rounded(4).bg(t.input).px(4).text_color(t.foreground).child(keys))
+        .child(label);
       const active = this.phase === "starting" || recording || this.phase === "finishing";
       return v_flex().id("root").track_focus(this.h).size_full().gap(10).p(12).rounded(10).bg(t.chrome).text_color(t.foreground)
-        .on_key_down((e, cx) => {
-          if (e.key !== "escape") return;
-          cx.stop_propagation();
-          this.dismiss();
-        })
+        .key_context("Dictation").on_key_down((e, cx) => this.keyDown(e, cx))
         .child(h_flex().items_center().justify_between()
           .child(h_flex().items_center().gap(7)
             .child(svg("mods/prompt-composer/send.svg").size(16).text_color(t.accent))
@@ -572,16 +662,22 @@ export default class PromptComposer extends View {
           .child(h_flex().items_center().gap(6)
             .child(div().size(8).rounded(4).bg(status[0]).when(active, (el) => el.loop("opacity", { from: 0.3, to: 1, period: 1000 })))
             .child(div().text_size(11).text_color(t.muted).child(status[1]))
-            .child(div().id("close-dictation").size(20).rounded(5).flex().items_center().justify_center()
+            .child(div().id("close-dictation").track_focus(this.buttons.close).border_1().border_color(ring("close", t.chrome)).size(20).rounded(5).flex().items_center().justify_center()
               .text_size(13).text_color(t.dim).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
               .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
               .tooltip("Close (Esc)").on_click(() => this.dismiss()).child("×"))))
         .child(div().flex_1().min_h(72).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-          .child(Textarea.new(this.text).size_full().px(9).py(7).rounded(7).border_1().border_color(t.fieldBorder).bg(t.field).text_size(12).text_color(t.fieldText)))
+          .child(Textarea.new(this.text).size_full().px(9).py(7).rounded(7).border_1().border_color(ring("text", t.fieldBorder)).bg(t.field).text_size(12).text_color(t.fieldText)))
         .when(this.phase !== "idle" && Boolean(this.live), (el) => el.child(div().truncate().text_size(11).text_color(t.muted).child(this.live)))
         .child(h_flex().gap(8).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-          .child(btn("rec", recording ? "Stop recording" : active ? "Starting…" : "Record again", false, (_e, cx) => (this.phase === "idle" ? this.start(cx) : this.stop(cx)), this.phase === "idle" || recording).flex_1())
-          .child(btn("send", "Send", true, (_e, cx) => this.send(cx), Boolean(text) && Boolean(this.target) && !busy && !this.sending).flex_1()))
+          .child(btn("rec", active ? (this.phase === "finishing" ? "Finishing…" : "Stop recording  ⌘⇧R") : "Record again  ⌘⇧R",
+            false, (_e, cx) => this.toggle(cx), controls.includes("rec"))
+            .track_focus(this.buttons.rec).border_color(ring("rec", t.input)).flex_1())
+          .child(btn("send", "Send  ⌘⇧↵", true, (_e, cx) => this.sendKey(cx), controls.includes("send"))
+            .track_focus(this.buttons.send).border_color(this.control === "send" ? t.foreground : (controls.includes("send") ? t.solid : t.input)).flex_1()))
+        .child(h_flex().items_center().justify_between().text_size(11).text_color(t.muted)
+          .child(hint("Tab", "Next")).child(hint("⇧Tab", "Back"))
+          .child(hint("↵ / Space", "Activate")).child(hint("Esc", "Close")))
         .when(Boolean(this.msg), (el) => el.child(div().text_size(11).text_color(t.dim).child(this.msg)));
     }
 

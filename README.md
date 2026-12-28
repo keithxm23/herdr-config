@@ -127,6 +127,17 @@ stored here: `mods/prompt-composer/helper/build.sh` builds it with `swiftc` into
 - Microphone permission: allow *VoiceInput* in System Settings > Privacy & Security > Microphone,
   then press Record again.
 
+### Dictation shortcuts
+
+In the Herdr Powertools layout, press **⌘⇧R** or click the microphone to open Dictate
+Prompt and start recording. Repeat to stop, then edit the transcript. Press **⌘⇧Return**
+or **⌘Return** to send, or **Esc** to close without sending. Both actions return focus
+to the target terminal. Outside dictation, **⌘⇧Return** still toggles pane zoom.
+
+**Tab** and **Shift+Tab** cycle through the text, Record/Stop, Send and Close, skipping
+disabled buttons. **Return** or **Space** activates a focused button. In the text box,
+Return inserts a newline.
+
 ### If VoiceInput fails to launch with error -10825
 
 On a Mac mini running macOS 27.3.1, Swift defaulted to a minimum macOS version of 28.0.

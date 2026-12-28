@@ -83,13 +83,22 @@ final class StopFlag: @unchecked Sendable {
 
 func run(_ o: Options) async -> Int32 {
     let out = Output(dir: o.dir, id: o.id)
-    for ext in ["live.txt", "final.txt", "stop"] { try? FileManager.default.removeItem(at: out.file(ext)) }
+    // Each launch has a unique id. Esc can create its stop file before we even start.
+    func cancelled() -> Bool {
+        guard FileManager.default.fileExists(atPath: out.file("stop").path) else { return false }
+        try? FileManager.default.removeItem(at: out.file("stop"))
+        out.status("done")
+        return true
+    }
+    for ext in ["live.txt", "final.txt"] { try? FileManager.default.removeItem(at: out.file(ext)) }
     out.status("starting")
+    if cancelled() { return 0 }
 
     guard await AVCaptureDevice.requestAccess(for: .audio) else {
         out.status("error: microphone permission denied"); return 2
     }
 
+    if cancelled() { return 0 }
     let locale = Locale(identifier: o.locale)
     let transcriber = SpeechTranscriber(locale: locale, preset: .progressiveTranscription)
     let module = transcriber
@@ -146,6 +155,7 @@ func run(_ o: Options) async -> Int32 {
         if err == nil, converted.frameLength > 0 { builder.yield(AnalyzerInput(buffer: converted)) }
     }
     do {
+        if cancelled() { return 0 }
         engine.prepare()
         try engine.start()
     } catch {
