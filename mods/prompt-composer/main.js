@@ -112,7 +112,7 @@ export default class PromptComposer extends View {
     this.text.on("change", (_e, cx) => cx.notify());
     this.text.on("focus", (_e, cx) => { this.control = "text"; cx.notify(); });
     // The textarea fires "submit" on every Enter; `secondary` is ⌘, `shift` is Shift. Plain Enter adds a line.
-    this.text.on("submit", (e, cx) => { if (e?.secondary || e?.shift) this.sendKey(cx); });
+    this.text.on("submit", (e, cx) => { if (e?.secondary || e?.shift) this.sendKey(cx, e.secondary && e.shift); });
     this.pickOpen = false;           // target picker expanded
     this.more = false;               // secondary actions row shown
     this.openSpaces = new Set();     // other spaces expanded in the picker
@@ -132,7 +132,7 @@ export default class PromptComposer extends View {
           keystroke, context: "Dictation > Input", action: "prompt-composer." + name,
         })),
       ...["Dictation", "Dictation > Input"].flatMap(context =>
-        SEND_KEYS.map(keystroke => ({ keystroke, context, action: "prompt-composer.send" }))),
+        SEND_KEYS.map(keystroke => ({ keystroke, context, action: keystroke === "cmd-shift-enter" ? "prompt-composer.stop-send" : "prompt-composer.send" }))),
     ]);
     // While a recording finishes or a refine runs, redraw twice a second so the status line
     // shows the current step and elapsed time (otherwise the wait looks stuck).
@@ -145,7 +145,7 @@ export default class PromptComposer extends View {
         if (c === "focus") this.focusControl("text", cx);
         if (c === "toggle") this.toggle(cx);
         if (c === "dismiss") this.dismiss();
-        if (c === "send") this.sendKey(cx);
+        if (c === "send" || c === "stop-send") this.sendKey(cx, c === "stop-send");
         if (c === "next" || c === "previous") this.moveFocus(c === "next" ? 1 : -1, cx);
         cx.notify();
       }
@@ -161,7 +161,7 @@ export default class PromptComposer extends View {
     const idle = this.phase === "idle" && !this.refining && !this.building && !this.sending;
     const order = ["text"];
     if (idle || this.phase === "recording" || this.phase === "starting") order.push("rec");
-    if (idle && this.target && this.text.value().trim()) order.push("send");
+    if (this.target && ((idle && this.text.value().trim()) || this.phase === "recording")) order.push("send");
     return [...order, "close"];
   }
 
@@ -193,7 +193,7 @@ export default class PromptComposer extends View {
     if (key === "tab" || key === "shift-tab") return this.moveFocus(key === "tab" ? 1 : -1, cx);
     if (e.is_held) return;
     if (key === "escape" || (activate && this.control === "close")) return this.dismiss();
-    if (send || this.control === "send") return this.sendKey(cx);
+    if (send || this.control === "send") return this.sendKey(cx, activate || key === "cmd-shift-enter");
     if (activate) this.toggle(cx);
   }
 
@@ -292,6 +292,7 @@ export default class PromptComposer extends View {
 
   start(cx) {
     if (checking() || this.closed || this.phase !== "idle" || this.building) return;
+    this.sendAfterStop = null;
     this.set(cx, { phase: "starting" });
     cx.spawn(async (cx) => {
       const ready = await this.ensureApp(cx);
@@ -338,7 +339,9 @@ export default class PromptComposer extends View {
     this.stopAt = null;
     const text = (await read(`${DIR}/${id}.final.txt`)).trim();
     await exec("rm", ["-f", ...["live.txt", "final.txt", "status", "stop"].map((e) => `${DIR}/${id}.${e}`)]).catch(() => null);
-    if (this.closed) return;
+    if (this.closed || this.id !== id) return;
+    const pending = this.sendAfterStop;
+    this.sendAfterStop = null;
     const before = this.text.value().trim();
     if (text) this.text.set_value(before ? `${before}\n${text}` : text);
     this.set(cx, { phase: "idle", id: null, live: "", msg: "" });
@@ -347,6 +350,7 @@ export default class PromptComposer extends View {
     const auto = this.autoRefine && Boolean(this.engine);
     if (!text || !auto) { exec("rm", ["-f", `${DIR}/${id}.screen.txt`]).catch(() => null); this.prefetch = null; }
     if (!text) { this.flash(cx, "Nothing was recognized"); return; }
+    if (pending?.id === id && pending.target === this.target) return this.send(cx);
     // The transcript is meant to become a prompt: rewrite the whole field (earlier text included,
     // so follow-up recordings merge into one prompt). Undo brings back the raw text.
     if (auto) this.refine(cx, "prompt", finalize);
@@ -437,8 +441,14 @@ export default class PromptComposer extends View {
     return text ? `${text}\n\n${lines}` : `Please look at this screenshot:\n${lines}`;
   }
 
-  // Keyboard shortcuts: Send, when the button would be enabled.
-  sendKey(cx) {
+  sendKey(cx, stopAndSend = false) {
+    if (this.closed || this.sending) return;
+    if (stopAndSend && this.id && this.target && !this.building &&
+        ["starting", "recording", "finishing"].includes(this.phase)) {
+      this.sendAfterStop = { id: this.id, target: this.target };
+      this.stop(cx);
+      return;
+    }
     if (this.phase !== "idle" || this.refining || this.building) return;
     this.send(cx);
   }
@@ -673,7 +683,7 @@ export default class PromptComposer extends View {
           .child(btn("rec", active ? (this.phase === "finishing" ? "Finishing…" : "Stop recording  ⌘⇧R") : "Record again  ⌘⇧R",
             false, (_e, cx) => this.toggle(cx), controls.includes("rec"))
             .track_focus(this.buttons.rec).border_color(ring("rec", t.input)).flex_1())
-          .child(btn("send", "Send  ⌘⇧↵", true, (_e, cx) => this.sendKey(cx), controls.includes("send"))
+          .child(btn("send", this.phase === "recording" ? "Stop & send  ⌘⇧↵" : "Send  ⌘⇧↵", true, (_e, cx) => this.sendKey(cx, true), controls.includes("send"))
             .track_focus(this.buttons.send).border_color(this.control === "send" ? t.foreground : (controls.includes("send") ? t.solid : t.input)).flex_1()))
         .child(h_flex().items_center().justify_between().text_size(11).text_color(t.muted)
           .child(hint("Tab", "Next")).child(hint("⇧Tab", "Back"))

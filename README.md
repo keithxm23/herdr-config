@@ -103,9 +103,11 @@ Commit messages in this repository do not require a Jira issue key.
 git clone ssh://git@git.source.akamai.com:7999/~kmascare/herdr-config.git
 cd herdr-config
 ./install.sh          # copy; existing differing files are saved as *.bak-<timestamp>
-# or: ./install.sh --link   # symlink so edits in the repo are live
+# or: ./install.sh --link   # link settings, keys, layouts and themes
 ./setup-archive.sh    # create the Archive space and its Sessions tab if absent
 ```
+
+Both modes copy mods because Herdr rejects imports that resolve outside the installed mod folder. Rerun the same installer command after pulling mod updates.
 
 Install Herdr first, then restart it and pick the layout with `cmd-shift-l` -> `herdr-powertools`.
 Set `HERDR_APP_HOME` to install somewhere other than `~/.config/herdr-app`.
@@ -116,6 +118,23 @@ Check the custom mods:
 herdr-app check ~/.config/herdr-app/mods/voice-dictation
 herdr-app check ~/.config/herdr-app/mods/prompt-composer
 ```
+
+### Blank or stuck Prompt Composer window
+
+If the Prompt Composer check reports that `delivery.js` resolves outside the application
+directory, rerun the updated `./install.sh --link` from this checkout to replace old mod
+symlinks with local copies. Repeat the checks above.
+
+A failed window can remain open even when `herdr-app status` reports no errors. If Esc
+doesn't dismiss it, save any other open overlay drafts before switching layouts, which
+closes floating windows. From Power Tools, switch away and back with
+
+```sh
+herdr-app do layout.switch --name terminals
+herdr-app do layout.switch --name herdr-powertools
+```
+
+Press **⌘⇧R** to verify that dictation opens and **Esc** to dismiss it.
 
 ## Voice dictation requirements (VoiceInput)
 
@@ -133,7 +152,8 @@ stored here: `mods/prompt-composer/helper/build.sh` builds it with `swiftc` into
 ### Dictation shortcuts
 
 In the Herdr Powertools layout, press **⌘⇧R** or click the microphone to open Dictate
-Prompt and start recording. Repeat to stop, then edit the transcript. Press **⌘⇧Return**
+Prompt and start recording. Press **⌘⇧Return** while recording to stop and send once the
+final transcript is ready. To review first, press **⌘⇧R** again and edit the text. Press **⌘⇧Return**
 or **⌘Return** to send, or **Esc** to close without sending. Both actions return focus
 to the target terminal. Outside dictation, **⌘⇧Return** still toggles pane zoom.
 
