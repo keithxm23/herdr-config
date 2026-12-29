@@ -2,6 +2,7 @@ import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState } from "gpui-base";
 import { agents, checking, hc, home, layout, nextCommand, notify, readTextFile, run, shared, terminals, theme } from "herdr";
 import { liveSessions, loadSessions, openSession, resumeId, sessionAgent } from "./archive-data.js";
+import { CodexUsage, isCodex, USAGE_TIP } from "./codex-usage.js";
 
 const STACK = "main";
 const TRANSCRIPT = "transcript";
@@ -63,11 +64,18 @@ function effortFromText(text) {
 }
 
 function usageFromText(text) {
-  const aic = text.match(/\bSession:\s*([\d,.]+\s*AIC)\s+used\b/i)?.[1];
+  const aic = [...text.matchAll(/\bSession:\s*((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*AIC\s+used\b/gi)].pop()?.[1];
   const tokens = text.match(/\b(?:save|saved|uses?|used|context)?\s*([\d,.]+[kmb]?)\s+tokens\b/i)?.[1];
   const cooked = text.match(/\bCooked for\s+((?:\d+d\s+)?(?:\d+h\s+)?(?:\d+m\s+)?(?:\d+s))/i)?.[1]?.trim();
+  let usage = tokens ? `${tokens} tokens` : null;
+  if (aic) {
+    const credits = Number(aic.replaceAll(",", ""));
+    const usd = credits / 100;
+    const dollars = usd > 0 && usd < 0.01 ? "<$0.01" : `$${usd.toFixed(2)}`;
+    usage = Number.isFinite(usd) ? `${aic} AIC · ${dollars}` : `${aic} AIC`;
+  }
   return {
-    usage: aic ?? (tokens ? `${tokens} tokens` : null),
+    usage,
     elapsed: cooked ? `${cooked}` : null,
   };
 }
@@ -121,6 +129,7 @@ export default class AgentBrowser extends View {
   init(_props, cx) {
     this.settings = { copilot: {}, claude: {} };
     this.meta = new Map();
+    this.codexUsage = new CodexUsage();
     this.reading = false;
     this.archived = [];
     try {
@@ -162,12 +171,14 @@ export default class AgentBrowser extends View {
     this.reading = true;
     cx.spawn(async cx => {
       try {
+        const current = agents();
+        const all = terminals();
+        const codex = this.codexUsage.refresh(current, all);
         const [copilot, claude] = await Promise.all([
           readTextFile(`${home()}/.copilot/settings.json`).catch(() => ""),
           readTextFile(`${home()}/.claude/settings.json`).catch(() => ""),
         ]);
         this.settings = { copilot: parseJson(copilot), claude: parseJson(claude) };
-        const current = agents();
         await Promise.all(current.map(async a => {
           const result = await hc(["read", a.address, "--lines", "80"]).catch(() => null);
           const text = result?.code === 0 ? String(result.stdout ?? "") : "";
@@ -178,7 +189,7 @@ export default class AgentBrowser extends View {
             ...usageFromText(text),
           });
         }));
-        await this.refreshHelpers(terminals(), cx);
+        await Promise.all([codex, this.refreshHelpers(all, cx)]);
         const listed = new Set(current.map(a => a.address));
         for (const address of this.meta.keys()) if (!listed.has(address)) this.meta.delete(address);
       } finally {
@@ -269,7 +280,7 @@ export default class AgentBrowser extends View {
     this.archiving.add(a.address);
     cx.notify();
     try {
-      if (a.app === "codex") {
+      if (isCodex(a)) {
         select(TRANSCRIPT);
         run("pane.focus", { terminal: a.address });
         const result = await hc(["send", "--if", "idle", a.address, "--", "/archive"]);
@@ -338,6 +349,8 @@ export default class AgentBrowser extends View {
 
   card(t, a, all, now) {
     const detail = this.details(a);
+    const codex = isCodex(a);
+    const usage = codex ? this.codexUsage.label(all.find(terminal => terminal.address === a.address)) : detail.usage;
     const kids = this.helperTree(all, a.address);
     const blockedKids = kids.filter(k => k.status === "error").length;
     const machine = a.address.includes("/") ? a.address.split("/")[0] : "This computer";
@@ -388,12 +401,12 @@ export default class AgentBrowser extends View {
         .child(this.metric(t, "Tab", a.tab_name || String(a.tab_index + 1)))
         .child(this.metric(t, `${LABEL[a.status]} for`, age))
         .when(Boolean(detail.elapsed), el => el.child(this.metric(t, "Last run", detail.elapsed)))
-        .when(Boolean(detail.usage), el => el.child(this.metric(t, "Usage", detail.usage))))
+        .when(Boolean(usage), el => el.child(this.metric(t, "Usage", usage, codex ? USAGE_TIP : usage))))
       .when(kids.length > 0 && this.expandedHelpers.has(a.address), el => el.child(v_flex()
         .gap(4).pt(10).border_t(1).border_color(t.border)
         .children(kids.map(kid => this.helperRow(t, kid)))))
       .when((a.status === "idle" && (a.app === "copilot" || a.app === "claude-code"))
-        || (a.app === "codex" && !a.address.includes("/") && (a.status === "idle" || a.status === "done")), el => el.child(
+        || (codex && !a.address.includes("/") && (a.status === "idle" || a.status === "done")), el => el.child(
         h_flex().id(`archive-agent-${a.address}`).h(30).px(10).gap(7).items_center().justify_center().rounded(7)
           .bg(t.raised).text_size(12).text_color(this.archiving.has(a.address) ? t.dim : t.muted)
           .cursor_pointer().hover(s => s.bg(t.hover).text_color(t.foreground))
@@ -436,10 +449,10 @@ export default class AgentBrowser extends View {
           .text_color(t.dim).tooltip(snippet).child(snippet)));
   }
 
-  metric(t, label, value) {
+  metric(t, label, value, tip = String(value)) {
     return h_flex().w_full().gap(10).items_center()
       .child(div().w(72).flex_none().text_size(11).text_color(t.dim).child(label))
-      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).tooltip(String(value)).child(String(value)));
+      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).tooltip(tip).child(String(value)));
   }
 
   archiveTable(t) {

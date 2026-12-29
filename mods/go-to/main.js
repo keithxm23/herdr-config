@@ -4,6 +4,7 @@ import { agents, checking, closeOverlay, hc, nextCommand, panes, props, run, sha
 import * as fieldKeys from "./fieldkeys.js";
 import { age, rows, selectedIndex } from "./rows.js";
 import { Preview } from "./preview.js";
+import { CodexUsage, isCodex, USAGE_TIP } from "./codex-usage.js";
 
 const MOD = "go-to";
 const height = row => row.header ? 27 : 45;
@@ -25,6 +26,7 @@ export default class GoTo extends View {
     this.list = [];
     this.expanded = false;
     this.preview = new Preview();
+    this.codexUsage = new CodexUsage();
     this.scroll = ScrollHandle.new();
     this.handle = cx.focus_handle();
     this.input = InputState.new({ placeholder: "Go to an agent, space, tab or terminal…" });
@@ -38,6 +40,8 @@ export default class GoTo extends View {
     if (p.query) this.input.set_value(p.query);
     this.input.focus();
     if (checking()) return;
+    this.refreshUsage(cx);
+    cx.timer.every(15000, cx => { if (window()?.visible) this.refreshUsage(cx); });
     cx.timer.after(600, () => this.input.focus());
     cx.timer.every(30000, cx => { if (window()?.visible) cx.notify(); });
     cx.spawn(async cx => {
@@ -45,6 +49,13 @@ export default class GoTo extends View {
         const c = await nextCommand();
         if (c === "up" || c === "down") this.move(c === "up" ? -1 : 1, cx);
       }
+    });
+  }
+
+  refreshUsage(cx) {
+    cx.spawn(async cx => {
+      await this.codexUsage.refresh(agents(), terminals());
+      cx.notify();
     });
   }
 
@@ -83,7 +94,7 @@ export default class GoTo extends View {
       .child(div().px(5).rounded(5).bg(t.hover).text_size(10.5).text_color(t.muted).child(String(r.count)));
   }
 
-  row(t, r, selected, now) {
+  row(t, r, selected, now, usage) {
     if (r.header) return this.header(t, r, selected);
     return h_flex().id(r.id).h(height(r)).flex_none().rounded(7).items_center().gap(10).px(10)
       .cursor_pointer().when(selected, el => el.bg(t.selected))
@@ -93,6 +104,7 @@ export default class GoTo extends View {
       .child(v_flex().flex_1().min_w(0).gap(1)
         .child(div().truncate().font_semibold().text_size(13).text_color(t.foreground).child(r.title))
         .child(div().truncate().text_size(11.5).text_color(t.muted).child(r.detail)))
+      .when(Boolean(usage), el => el.child(div().flex_none().text_size(11.5).text_color(t.muted).tooltip(USAGE_TIP).child(usage)))
       .when(Boolean(r.tag), el => el.child(div().flex_none().text_size(11.5).text_color(t[r.status]).child(r.tag)))
       .child(div().flex_none().text_size(11.5).text_color(t.muted).child(age(r.since, now)));
   }
@@ -100,8 +112,10 @@ export default class GoTo extends View {
   render(cx) {
     fieldKeys.watch(MOD, cx);
     const t = theme(), now = Date.now(), hidden = Boolean(shared("names.hidden"));
+    const all = terminals();
+    const byAddress = new Map(all.map(terminal => [terminal.address, terminal]));
     const list = this.list = rows({
-      spaces: spaces(), panes: panes(), agents: agents(), terminals: terminals(),
+      spaces: spaces(), panes: panes(), agents: agents(), terminals: all,
       marks: shared("agents.unread"), hidden, query: this.input.value(), expanded: this.expanded,
     });
     const index = selectedIndex(list, this.selected);
@@ -131,7 +145,8 @@ export default class GoTo extends View {
         .child(this.input.value().trim() ? "No matches" : "No open tabs")))
       .when(list.length > 0, el => el.child(v_flex().id("destinations").min_h(0).h(Math.min(total, 450))
         .overflow_y_scrollbar().track_scroll(this.scroll)
-        .children(list.map((r, i) => this.row(t, r, i === index, now)))))
+        .children(list.map((r, i) => this.row(t, r, i === index, now,
+          !hidden && isCodex(r.agent) ? this.codexUsage.label(byAddress.get(r.agent.address)) : null)))))
       .when(Boolean(show), el => el.child(v_flex().h(71).flex_none().px(11).py(7).rounded(7).bg(t.background).gap(3)
         .child(div().text_size(11).font_semibold().text_color(t.muted).child("Preview · " + (agent.program?.name || "Agent")))
         .child(div().h(36).overflow_hidden().text_size(12.5).line_height("17px").text_color(this.preview.text ? t.foreground : t.muted)

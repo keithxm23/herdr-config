@@ -179,6 +179,26 @@ function tokenCount(ts, total, last, rl) {
   return { timestamp: ts, type: 'event_msg', payload: { type: 'token_count', info: total === null ? null : {
     total_token_usage: { input_tokens: 0, output_tokens: 0, total_tokens: total }, last_token_usage: last }, rate_limits: rl ?? null } };
 }
+
+test('live Codex usage matches exact rollouts and omits prices for unpriced tokens', t => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'usage-live-codex-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const first = 'aaaaaaaa-0000-0000-0000-000000000001';
+  const second = 'aaaaaaaa-0000-0000-0000-000000000002';
+  const rollout = id => path.join(home, 'sessions', '2026', '11', '24', `rollout-2026-11-24T10-00-00-${id}.jsonl`);
+  const usage = tokenCount('2026-11-24T10:00:00Z', 1100, {
+    input_tokens: 1000, cached_input_tokens: 200, output_tokens: 100, reasoning_output_tokens: 50,
+  });
+  put(rollout(first), jl({ type: 'turn_context', payload: { model: 'gpt-5.4' } }, usage, usage));
+  put(rollout(second), jl({ type: 'turn_context', payload: { model: 'unknown' } }, usage));
+  const requests = [{ session: first, transcript: rollout(second) }, { session: second }, { session: 'missing' }];
+  const result = spawnSync(process.execPath, [SCRIPT, '--live-codex-usage', JSON.stringify(requests)], {
+    encoding: 'utf8', env: { ...process.env, CODEX_HOME: home },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), [{ tokens: 1100, cost: 0.00355 }, { tokens: 1100, cost: null }, null]);
+});
+
 const RL = (pct, extra = {}) => ({ primary: { used_percent: pct, window_minutes: 10080, resets_at: 1795969395 }, secondary: null, plan_type: 'prolite', ...extra });
 
 function makeHome() {

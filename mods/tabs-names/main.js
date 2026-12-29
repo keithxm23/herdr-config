@@ -8,6 +8,7 @@ import { appHome, readTextFile, focused, nextCommand, notify, spaces, panes, che
 import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, railWidth, sidebarMode, sidebarWidthKey, resizeSidebar, rememberWidth, toggleSidebar, hideSidebar, showSidebar } from "./sidebar.js";
 // names: made-up tab names while shared `names.hidden` is on.
 import * as alias from "./alias.js";
+import TabMenu from "./tab-menu.js";
 
 
 // Same as the agents mod: drops a status glyph, keeps a leading bracket or quote.
@@ -70,6 +71,11 @@ const DRAG_DIM = 0.4;
 
 export default class Tabs extends View {
   init(_props, cx) {
+    if (props()?.tabMenu) {
+      this.tabMenu = new TabMenu();
+      this.tabMenu.init(cx);
+      return;
+    }
     // Opened as the popup listing tabs scrolled out of view.
     if (props()?.hidden) {
       this.menu = { ids: props().hidden, at: 0, focus: cx.focus_handle(), scroll: ScrollHandle.new() };
@@ -363,6 +369,7 @@ export default class Tabs extends View {
 
   render(cx) {
     const t = theme();
+    if (this.tabMenu) return this.tabMenu.render();
     if (this.menu) return this.renderMenu(t);
     const space = spaces().find(p => p.active);
     const shown = space?.tabs ?? [];
@@ -460,7 +467,7 @@ export default class Tabs extends View {
         })
         // names: the drop lands at the gap drawn (release()), not on the tab released over.
         .on_mouse_up("left", (_e, cx) => this.release(c, shown, cx))
-        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target: { id: c.id, space: space.id } } }); })
+        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "tabs-names", kind: "popup", width: 230, props: { tabMenu: { id: c.id, space: space.id } } }); })
         .when(Boolean(program?.icon), el => el.child(div().flex_none().opacity(c.active ? 1 : 0.6)
           .child(program.tint ? svg(program.icon).size(14).text_color(ink) : image(program.icon).size(14))))
         .child(div().min_w(0).max_w(170).truncate().child(name))

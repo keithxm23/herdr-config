@@ -156,6 +156,13 @@ function codexCost(model, t) {
 }
 const tokSum = (t) => (t.in || 0) + (t.out || 0) + (t.cr || 0) + (t.cw || 0);
 
+function codexTokens(u) {
+  const num = (x) => (typeof x === 'number' && Number.isFinite(x) ? x : 0);
+  const input = num(u.input_tokens);
+  const cached = Math.min(input, num(u.cached_input_tokens));
+  return { in: input - cached, out: num(u.output_tokens), cr: cached, cw: num(u.cache_write_input_tokens) };
+}
+
 // Other models (issue #38): the models that are not Anthropic's through Claude Code or OpenAI's
 // through Codex. They may run on the person's own machine (Ollama, LM Studio) or be another
 // vendor's, paid (DeepSeek, GLM, a gateway's): the transcripts don't say which, only that the agent
@@ -2429,13 +2436,9 @@ function finish(col, sources, home, now, evals = null, cpCache = [], openCode = 
     for (const ev of st.events) {
       const b = best.get(ev.fp);
       if (!b || b.ev !== ev) continue;
-      const num = (x) => (typeof x === 'number' && Number.isFinite(x) ? x : 0);
-      const u = ev.u;
-      const input = num(u.input_tokens);
-      const cached = Math.min(input, num(u.cached_input_tokens));
       const m = {
         ts: ev.ts, model: ev.model || meta.model || 'unknown', sub,
-        in: input - cached, out: num(u.output_tokens), cr: cached, cw: num(u.cache_write_input_tokens),
+        ...codexTokens(ev.u),
       };
       add(base, m, null, sid);
       let x = xtops.get(sid);
@@ -3289,7 +3292,85 @@ function cmp(a, b) {
 
 const HELP = `usage: node collect.mjs [--home <dir>] [--state <dir> | --no-state] [--no-rg] [--now <ms>] [--no-devcontainers] [--no-claude] [--no-codex] [--no-copilot] [--no-opencode] [--no-agy] [--no-quotas] [--docker-timeout <ms>] [--pretty] [--limits | --agy-limits] [--agy-quota-network] [--copilot-quota-network] [--codex-quota-network]\n`;
 
+// The switcher reads individual live rollouts without loading dashboard history or quotas.
+function liveCodexUsage(targets) {
+  const root = process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
+  const rollout = /^rollout-.*-([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.jsonl$/i;
+  const rolloutId = file => rollout.exec(path.basename(file))?.[1]?.toLowerCase();
+  const isFile = file => {
+    try { return fs.statSync(file).isFile(); } catch { return false; }
+  };
+  const pidFiles = new Map();
+  const owners = new Map();
+  for (const { pid, session, launcher } of targets) {
+    if (session || !Number.isSafeInteger(pid) || pid <= 0 || owners.has(pid)) continue;
+    owners.set(pid, pid);
+    if (launcher) {
+      const { stdout } = spawnSync('pgrep', ['-P', String(pid), '-x', 'codex'], { encoding: 'utf8', timeout: 500 });
+      for (const child of (stdout || '').trim().split('\n').map(Number)) {
+        if (child > 0) owners.set(child, pid);
+      }
+    }
+  }
+  if (owners.size) {
+    // Codex holds its rollout open while running. Match by PID, even with several panes in one cwd.
+    const { stdout } = spawnSync('lsof', ['-nP', '-p', [...owners.keys()].join(','), '-Fpan'], { encoding: 'utf8', timeout: 2500 });
+    let pid, writable;
+    for (const line of (stdout || '').split('\n')) {
+      if (line.startsWith('p')) pid = owners.get(Number(line.slice(1)));
+      if (line.startsWith('f')) writable = false;
+      if (line.startsWith('a')) writable = line === 'aw' || line === 'au';
+      if (!line.startsWith('n') || !pid || !writable) continue;
+      const file = line.slice(1);
+      if (!path.isAbsolute(file) || !rolloutId(file) || !isFile(file)) continue;
+      const files = pidFiles.get(pid) ?? new Set();
+      files.add(file);
+      pidFiles.set(pid, files);
+    }
+  }
+  let indexed;
+  const bySession = session => {
+    if (!indexed) {
+      const files = [];
+      for (const dir of ['archived_sessions', 'sessions']) walk(path.join(root, dir), files);
+      indexed = new Map(files.map(file => [rolloutId(file), file]));
+    }
+    return indexed.get(session);
+  };
+  const col = new Collector();
+  const needles = CODEX_NEEDLES.map(needle => Buffer.from(needle));
+  const results = new Map();
+  return targets.map(({ session, transcript, pid, resume }) => {
+    const files = pidFiles.get(pid);
+    const file = session
+      ? (typeof transcript === 'string' && path.isAbsolute(transcript) && rolloutId(transcript) === session && isFile(transcript)
+        ? transcript : bySession(session))
+      : files?.size === 1 ? [...files][0] : !files && resume ? bySession(resume) : null;
+    if (!file) return null;
+    if (results.has(file)) return results.get(file);
+    scanFile(file, needles, line => col.line({ agent: 'codex' }, file, line));
+    const state = col.codex.get(file);
+    if (!state?.events.length) return null;
+    let tokens = 0, cost = 0, priced = true;
+    for (const event of state.events) {
+      const usage = codexTokens(event.u);
+      const count = tokSum(usage);
+      const estimate = codexCost(event.model || state.meta?.model, usage);
+      tokens += count;
+      cost += estimate ?? 0;
+      if (estimate === null && count > 0) priced = false;
+    }
+    const result = { tokens, cost: priced ? round6(cost) : null };
+    results.set(file, result);
+    return result;
+  });
+}
+
 async function main(argv) {
+  if (argv[0] === '--live-codex-usage') {
+    process.stdout.write(JSON.stringify(liveCodexUsage(JSON.parse(argv[1]))) + '\n');
+    return;
+  }
   const t0 = Date.now();
   const opt = parseArgs(argv);
   if (opt.help) { process.stdout.write(HELP); return; }

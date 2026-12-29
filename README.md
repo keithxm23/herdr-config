@@ -82,6 +82,9 @@ details.
 - New and existing Copilot sessions automatically enter the archive index when Copilot saves their
   session state. Right-clicking an idle Copilot agent offers **Archive session**, which exits cleanly
   while retaining its history.
+- Right-click a tab to archive an eligible Copilot, Claude, or local Codex session in that tab.
+  Split-pane tabs offer a separate action for each eligible session. Copilot and Claude close their
+  pane after exiting; Codex asks for confirmation in its transcript.
 - **Resume** focuses the session if it is already live in Herdr; otherwise it opens in the matching
   workspace space, or creates a project space when no match exists.
 - For an archived Codex session, **Unarchive and resume** restores it in Codex and opens it in Herdr.
