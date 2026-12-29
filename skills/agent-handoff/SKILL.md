@@ -1,6 +1,6 @@
 ---
 name: agent-handoff
-description: Launch an independent Herdr agent for a review or delegated task, send context to a named running agent, or send findings back to the originating session. Use when the user requests an actual handoff, not a draft prompt or an ordinary in-session review.
+description: Launch an independent Herdr agent for a review or delegated task, send context to a named running agent, or send findings back to the originating session. For visible implementation followed by parent review use delegate-and-review instead. Use when the user requests an actual handoff, not a draft prompt or an ordinary in-session review.
 ---
 
 Run the bundled Python 3 helper by absolute path from the intended project directory. Replace $HELPER below with the path to scripts/handoff.py beside this skill. Use quoted heredocs for prompt text.

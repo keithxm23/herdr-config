@@ -6,6 +6,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 
 AGENTS = ("codex", "claude", "copilot")
 
@@ -52,7 +53,7 @@ def launch(args, current, prompt):
     command = [args.provider]
     if args.model:
         command += ["--model", args.model]
-    if args.effort:
+    if args.effort is not None:
         if args.provider == "codex":
             command += ["-c", "model_reasoning_effort=" + json.dumps(args.effort)]
         else:
@@ -64,9 +65,30 @@ def launch(args, current, prompt):
     space = origin["labels"].get("herdr.space")
     if not space or not shutil.which("herdr-app"):
         raise SystemExit("Open the originating session in a Herdr desktop tab first.")
-    request = {"space": space, "name": args.name, "folder": os.getcwd(),
-               "argv": [*command, message], "focus": True}
-    result = subprocess.run(["herdr-app", "do", "tab.new", json.dumps(request, ensure_ascii=False)],
+    if args.action == "worker":
+        window = json.loads(subprocess.check_output(["herdr-app", "ls"], text=True))
+        panes = [t["pane"] for sp in window["spaces"] if sp["id"] == space
+                 for tab in sp["tabs"] for t in tab["terminals"]
+                 if t.get("terminal") == current]
+        if len(panes) != 1:
+            raise SystemExit("Cannot identify a unique parent pane. Nothing launched.")
+        message = (f"You are worker {args.name} for Herdr {current}. "
+                   "Stay within the task below. Do not delegate. On completion or blockage, "
+                   "automatically submit one report using the following command with a quoted "
+                   "heredoc on stdin (request local Herdr access if needed): "
+                   f'python3 "{os.path.abspath(__file__)}" send --back --wait-idle 120\n'
+                   "Include your name, status, changes, checks and results, deviations and "
+                   "open issues. Ask the parent to independently review and recommend next steps. "
+                   "If delivery fails, display the report here. Never resend uncertain delivery.\n\n"
+                   + prompt)
+        action = "pane.split"
+        request = {"direction": "right", "pane": panes[0],
+                   "argv": [*command, "--cd", os.getcwd(), message]}
+    else:
+        action = "tab.new"
+        request = {"space": space, "name": args.name, "folder": os.getcwd(),
+                   "argv": [*command, message], "focus": True}
+    result = subprocess.run(["herdr-app", "do", action, json.dumps(request, ensure_ascii=False)],
                             stdout=subprocess.PIPE, text=True)
     if result.returncode:
         raise SystemExit(result.stdout or "Check Herdr tabs before retrying the launch.")
@@ -78,6 +100,10 @@ def launch(args, current, prompt):
     except SystemExit as error:
         raise SystemExit(f"Opened {address}. Return setup failed. Do not relaunch. "
                          f"Use send --to {current} after verifying the destination. {error}")
+    if args.action == "worker":
+        focus = subprocess.run(["herdr-app", "do", "pane.focus", "--pane", panes[0]],
+                               stdout=subprocess.DEVNULL)
+        tab["parent_focused"] = focus.returncode == 0
     return {**tab, "address": address, "name": args.name}
 
 
@@ -93,13 +119,20 @@ def send(args, current, prompt):
         address = resolve(args.to)
     if address == current:
         raise SystemExit("Refusing to send to this session.")
-    dest = hc("get", address)
-    if args.back and str(dest["created_ms"]) != created:
-        raise SystemExit("Origin has changed. Specify a destination.")
-    status = dest.get("status") or {}
-    if (dest["state"] != "live" or status.get("app") not in AGENTS
-            or status.get("state") != "idle" or dest["address"] != address):
-        raise SystemExit(f"{address} is not an idle supported agent. Nothing sent.")
+    deadline = time.monotonic() + args.wait_idle
+    while True:
+        dest = hc("get", address)
+        if args.back and str(dest["created_ms"]) != created:
+            raise SystemExit("Origin has changed. Specify a destination.")
+        status = dest.get("status") or {}
+        if (dest["state"] != "live" or status.get("app") not in AGENTS
+                or dest["address"] != address):
+            raise SystemExit(f"{address} is unavailable. Nothing sent.")
+        if status.get("state") == "idle":
+            break
+        if status.get("state") != "working" or time.monotonic() >= deadline:
+            raise SystemExit(f"{address} is not idle. Nothing sent.")
+        time.sleep(2)
     return {"destination": address, "result": hc("send", "--if", "idle", address,
                                                 "Agent handoff:\n" + prompt)}
 
@@ -113,7 +146,14 @@ def main():
     new.add_argument("--name", required=True)
     new.add_argument("--model")
     new.add_argument("--effort", choices=["minimal", "low", "medium", "high", "xhigh", "max"])
-    target = actions.add_parser("send").add_mutually_exclusive_group(required=True)
+    worker = actions.add_parser("worker")
+    worker.set_defaults(provider="codex")
+    worker.add_argument("--name", required=True)
+    worker.add_argument("--model")
+    worker.add_argument("--effort")
+    sender = actions.add_parser("send")
+    sender.add_argument("--wait-idle", type=int, default=0)
+    target = sender.add_mutually_exclusive_group(required=True)
     target.add_argument("--to")
     target.add_argument("--back", action="store_true")
     args = parser.parse_args()
@@ -123,7 +163,7 @@ def main():
     if not prompt:
         parser.error("Provide the handoff on stdin.")
     current = os.getenv("HC_TERMINAL_ID")
-    return (launch if args.action == "new" else send)(args, current, prompt)
+    return (launch if args.action != "send" else send)(args, current, prompt)
 
 
 if __name__ == "__main__":

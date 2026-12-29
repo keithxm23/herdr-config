@@ -187,10 +187,14 @@ Reopen Herdr and select **Dictate prompt**. The rebuilt helper should report `mi
 
 ### Agent handoffs
 
-Run `sh install-handoff.sh` to link the single [agent-handoff skill](skills/agent-handoff/SKILL.md) into Codex, Claude Code and Copilot. Keep this checkout in place and start a fresh agent in Herdr. Requires Python 3, hc and the selected agent CLI on PATH.
+Run `sh install-handoff.sh` to link [agent-handoff](skills/agent-handoff/SKILL.md) and [delegate-and-review](skills/delegate-and-review/SKILL.md) into Codex, Claude Code and Copilot. Keep this checkout in place and start a fresh agent in Herdr. Requires Python 3, hc and the selected agent CLI on PATH.
 
 - “Start a fresh Codex session with high reasoning to review our plan.”
 - “Send the findings back to the original agent and ask it to revise the plan.”
 - “Send this decision to the session called Authentication redesign.”
 
 New sessions use the current agent’s provider unless you specify Codex, Claude Code or Copilot. They open in a focused, interactive tab in the originating Herdr space and remember their originating Herdr terminal. Returns require that terminal to remain live. Delivery to busy or blocked agents stops without queuing.
+
+### Delegate and review
+
+In a fresh Herdr session, say “Use delegate-and-review to implement this change.” The parent keeps its model, plans the work and opens a right split running a Codex worker. You can specify the worker’s model, reasoning effort, or both in your request. For each setting you leave unspecified, the worker uses its Codex configuration. The worker sends its report back for independent review and next steps. Leave both sessions open. If the parent is blocked or remains busy for over two minutes, check the worker pane for the report.

@@ -207,6 +207,7 @@ export default class Spaces extends View {
       if (!this.reconnecting || typeof this.reconnecting !== "object" || Array.isArray(this.reconnecting)) this.reconnecting = {};
       for (const state of Object.values(this.reconnecting)) state.busy = false;
     } catch { this.reconnecting = {}; }
+    this.skillsFolded = localStorage.getItem("skills.folded") === "true";
     try { this.folded = new Set(JSON.parse(localStorage.getItem("machines.folded") ?? "[]")); } catch { this.folded = new Set(); }
     this.resetStacks();
     this.hotFolder = null; // the folder whose header the pointer is on: its + shows
@@ -1441,6 +1442,29 @@ export default class Spaces extends View {
       .child(svg(`mods/workspace-chrome/${glyph}.svg`).size(15).flex_none());
   }
 
+  skillsSection(t) {
+    const skills = [
+      ["delegate-and-review", "Plan, delegate, then review."],
+      ["agent-handoff", "Start or message another agent."],
+    ];
+    return v_flex().mx(8).pb(4).min_h(26)
+      .child(h_flex().id("skills-toggle").h(26).flex_none().px(8).items_center().justify_between()
+        .rounded(6).hover(s => s.bg(t.hover)).text_size(11.5).font_medium().text_color(t.dim)
+        .on_click((_e, cx) => {
+          this.skillsFolded = !this.skillsFolded;
+          localStorage.setItem("skills.folded", String(this.skillsFolded));
+          cx.notify();
+        })
+        .child("Skills")
+        .child(svg(`mods/workspace-chrome/chevron-${this.skillsFolded ? "right" : "down"}.svg`).size(11)))
+      .when(!this.skillsFolded, el => el.child(v_flex().id("skills-reference").min_h(0)
+        .overflow_y_scrollbar().mode("hover").gap(5).px(8)
+        .children(skills.map(([name, summary]) => v_flex().id(name).flex_none()
+          .tooltip(`${name} — ${summary}`)
+          .child(div().text_size(12).font_medium().truncate().child(name))
+          .child(div().text_size(11).text_color(t.muted).truncate().child(summary))))));
+  }
+
   render(cx) {
     if (this.other) return this.other.render();
     // The tasks begun here first wait `cx.sleep(0)`: out of the draw, and still this sidebar. Not
@@ -1521,6 +1545,7 @@ export default class Spaces extends View {
         // elsewhere never reaches it, and must not turn the next one here into a drop.
         .on_hover((hovered, cx) => { if (!hovered && this.drag) { this.drag = null; this.over = null; cx.notify(); } })
         .on_mouse_up("left", (_e, cx) => { this.drag = null; this.over = null; cx.notify(); })
-        .children([...list, this.tail(t)]));
+        .children([...list, this.tail(t)]))
+      .when(!collapsed, el => el.child(this.skillsSection(t)));
   }
 }
