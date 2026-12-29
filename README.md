@@ -161,3 +161,13 @@ mv "$app" "$app.bak-$(date +%Y%m%d-%H%M%S)"
 ```
 
 Reopen Herdr and select **Dictate prompt**. The rebuilt helper should report `minos 26.0`.
+
+### Agent handoffs
+
+Run `sh install-handoff.sh` to link the single [agent-handoff skill](skills/agent-handoff/SKILL.md) into Codex, Claude Code and Copilot. Keep this checkout in place and start a fresh agent in Herdr. Requires Python 3, hc and the selected agent CLI on PATH.
+
+- “Start a fresh Codex session with high reasoning to review our plan.”
+- “Send the findings back to the original agent and ask it to revise the plan.”
+- “Send this decision to the session called Authentication redesign.”
+
+New sessions use the current agent’s provider unless you specify Codex, Claude Code or Copilot. They open in a focused, interactive tab in the originating Herdr space and remember their originating Herdr terminal. Returns require that terminal to remain live. Delivery to busy or blocked agents stops without queuing.
