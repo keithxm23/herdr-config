@@ -20,4 +20,4 @@ For an existing destination run python3 "$HELPER" list to see titles, addresses 
     [Summarize accepted findings, exclusions and what the user wants the recipient to do next.]
     TASK
 
-Sending submits immediately. Report the destination and outcome. If busy or blocked, report that delivery is pending user action and nothing was queued. Never force delivery or retry an uncertain send. Launch success alone does not establish review completion.
+Sending submits immediately by default. Report the destination and outcome. Without --queue, if the destination is busy or blocked, report that delivery is pending user action and nothing was queued. Pass --queue (optionally with --wait-idle SECONDS) when automatic deferred delivery is requested; if the helper returns status "queued", report that delivery is queued for when the destination is idle and do not resend. Use python3 "$HELPER" queue to inspect pending or failed deliveries and python3 "$HELPER" flush to resume pending queues. Never force delivery or retry an uncertain send. Launch success alone does not establish review completion.

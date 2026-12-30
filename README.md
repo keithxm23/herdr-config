@@ -193,8 +193,8 @@ Run `sh install-handoff.sh` to link [agent-handoff](skills/agent-handoff/SKILL.m
 - “Send the findings back to the original agent and ask it to revise the plan.”
 - “Send this decision to the session called Authentication redesign.”
 
-New sessions use the current agent’s provider unless you specify Codex, Claude Code or Copilot. They open in a focused, interactive tab in the originating Herdr space and remember their originating Herdr terminal. Returns require that terminal to remain live. Delivery to busy or blocked agents stops without queuing.
+New sessions use the current agent’s provider unless you specify Codex, Claude Code or Copilot. They open in a focused, interactive tab in the originating Herdr space and remember their originating Herdr terminal. Returns require that terminal to remain live. Direct delivery to busy or blocked agents stops without queuing unless `--queue` is used.
 
 ### Delegate and review
 
-In a fresh Herdr session, say “Use delegate-and-review to implement this change.” The parent keeps its model, plans the work and opens a right split running a Codex worker. You can specify the worker’s model, reasoning effort, or both in your request. For each setting you leave unspecified, the worker uses its Codex configuration. The worker sends its report back for independent review and next steps. Leave both sessions open. If the parent is blocked or remains busy for over two minutes, check the worker pane for the report.
+In a fresh Herdr session, say “Use delegate-and-review to implement this change.” The parent keeps its model, plans the work and opens a right split running a Codex worker. You can specify the worker’s model, reasoning effort, or both in your request. For each setting you leave unspecified, the worker uses its Codex configuration. The worker sends its report back for independent review and next steps. Leave both sessions open. If the parent is busy or blocked when a worker finishes, the helper queues the report in order and delivers it automatically once the parent becomes idle.
