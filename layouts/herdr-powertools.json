@@ -367,10 +367,7 @@
                         "pane": {
                           "header": {
                             "content": {
-                              "mod": "pane-names",
-                              "props": {
-                                "terminalHistory": true
-                              }
+                              "mod": "pane-names"
                             },
                             "height": 32,
                             "program_background": true

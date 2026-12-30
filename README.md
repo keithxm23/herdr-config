@@ -152,9 +152,9 @@ stored here: `mods/prompt-composer/helper/build.sh` builds it with `swiftc` into
 
 ### Dictation shortcuts
 
-In the Herdr Powertools layout, press **⌘⇧R** or click the microphone to open Dictate
+In the Herdr Powertools layout, press **⌘⇧R**, click the microphone, or press the rear mouse side button (`back`) to open Dictate
 Prompt and start recording. Press **⌘⇧Return** while recording to stop and send once the
-final transcript is ready. To review first, press **⌘⇧R** again and edit the text. Press **⌘⇧Return**
+final transcript is ready. To review first, press **⌘⇧R** or the rear mouse side button again and edit the text. Press **⌘⇧Return**
 or **⌘Return** to send, or **Esc** to close without sending. Both actions return focus
 to the target terminal. Outside dictation, **⌘⇧Return** still toggles pane zoom.
 

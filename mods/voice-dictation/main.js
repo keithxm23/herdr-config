@@ -34,6 +34,16 @@ export default class VoiceDictation extends View {
     this.open = true;
   }
 
+  // Rear thumb button ("back") toggles dictation anywhere in the window;
+  // front thumb button ("forward") stays unmapped for future use.
+  mouseDictate(e, cx) {
+    const m = e.modifiers;
+    if (m?.alt || m?.control || m?.shift || m?.platform || m?.function) return;
+    if (e.button !== "back") return;
+    cx.stop_propagation();
+    this.toggle();
+  }
+
   track(e, cx) {
     const b = e.bounds;
     this.box = { width: b.width, height: b.height };
@@ -55,11 +65,14 @@ export default class VoiceDictation extends View {
     const m = this.mag;
     const icon = ICON_MIN + (ICON_MAX - ICON_MIN) * m;
     const puck = PUCK_MAX * m;
+    const sideButton = (e, cx) => this.mouseDictate(e, cx);
     return div().id("voice-dictation-button").size_full().relative()
       .flex().items_center().justify_center()
       .bg(t.chrome).text_color(t.accent)
       .cursor_pointer()
-      .tooltip("Dictate a prompt (⌘⇧R)")
+      .tooltip("Dictate a prompt (⌘⇧R or mouse back)")
+      .on_mouse_down_out(sideButton)
+      .on_mouse_down("back", sideButton)
       .on_click(() => this.toggle())
       .child(div().w(28).h(28).relative().flex().items_center().justify_center()
         .on_window_mouse_move((e, cx) => this.track(e, cx))
