@@ -13,7 +13,7 @@
       "command": "mod.open",
       "args": { "name": "session-archive" },
       "group": "Sessions",
-      "words": "archive resume history past completed session copilot claude codex"
+      "words": "archive resume history past completed session copilot claude codex antigravity agy"
     }
   ]
 }

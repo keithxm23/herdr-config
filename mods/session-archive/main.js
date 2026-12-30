@@ -1,10 +1,10 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { theme, window, checking, props, closeOverlay } from "herdr";
-import { loadSessions, liveSessions, openSession, resumeId, sessionAgent } from "./archive-data.js";
+import { loadSessions, liveSessions, liveTerminalFor, openSession, resumeId, sessionAgent } from "./archive-data.js";
 
 const ARCHIVE_NAME = "Archive";
-const ICON = { codex: "icons/codex.svg", claude: "icons/claude.svg", remote: "icons/gh.svg" };
+const ICON = { codex: "icons/codex.svg", claude: "icons/claude.svg", antigravity: "icons/antigravity.svg", remote: "icons/gh.svg" };
 
 function dateLabel(value) {
   if (!value) return "";
@@ -53,7 +53,8 @@ export default class SessionArchive extends View {
     const q = this.query.value().trim().toLowerCase();
     if (!q) return this.sessions;
     return this.sessions.filter((session) => [
-      session.name, session.cwd, session.repository, session.branch, session.source, resumeId(session),
+      session.name, session.cwd, session.repository, session.branch, session.source, sessionAgent(session),
+      session.source === "antigravity" ? "agy" : null, resumeId(session),
     ].some((value) => String(value ?? "").toLowerCase().includes(q)));
   }
 
@@ -82,7 +83,7 @@ export default class SessionArchive extends View {
         .text_color(t.dim).hover((s) => s.bg(t.hover)).tooltip("Close").on_click(() => closeOverlay(props().overlay)).child("×")));
     const rows = sessions.map((session) => {
       const id = resumeId(session);
-      const current = id && !session.archived ? live.get(id) : null;
+      const current = id && !session.archived ? liveTerminalFor(session, live) : null;
       const name = session.name || id || "Unnamed session";
       return h_flex().id(`session-${id || name}`).flex_none().min_h(44).px(14).py(7).gap(10).items_center()
         .border_b(1).border_color(t.border).hover((s) => s.bg(t.hover))

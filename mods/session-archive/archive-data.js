@@ -4,7 +4,17 @@ import { appHome, exec, home, notify, panes, run, spaces, terminals } from "herd
 const opening = new Set();
 
 export function sessionAgent(session) {
-  return { codex: "Codex", claude: "Claude", remote: "Copilot Cloud" }[session.source] ?? "Copilot";
+  return { codex: "Codex", claude: "Claude", antigravity: "Antigravity", remote: "Copilot Cloud" }[session.source] ?? "Copilot";
+}
+
+function cleanTitle(value) {
+  return String(value ?? "").replace(/^Antigravity(?: CLI)?\s*·\s*/i, "").trim();
+}
+
+function toTimestamp(value) {
+  if (typeof value === "number") return Number.isFinite(value) ? value : 0;
+  const ms = new Date(value ?? 0).getTime();
+  return Number.isNaN(ms) ? 0 : ms;
 }
 
 export function idFromTerminal(terminal) {
@@ -21,7 +31,12 @@ export function idFromTerminal(terminal) {
   }
   const argv = [...(terminal.foreground?.argv ?? []), ...(terminal.argv ?? [])];
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === "--session-id" || argv[i] === "--resume" || argv[i] === "-r") return argv[i + 1] ?? null;
+    const arg = argv[i];
+    if (arg === "--session-id" || arg === "--resume" || arg === "--conversation" || arg === "-r") {
+      return argv[i + 1] ?? null;
+    }
+    const inline = arg?.match(/^(?:--session-id|--resume|--conversation|-r)=(.+)$/);
+    if (inline) return inline[1];
   }
   return null;
 }
@@ -43,6 +58,25 @@ export function liveSessions() {
     if (id) live.set(id, terminal);
   }
   return live;
+}
+
+export function liveTerminalFor(session, live = liveSessions()) {
+  const id = resumeId(session);
+  if (id && live.has(id)) return live.get(id);
+  if (session?.source !== "antigravity" || !session.name) return null;
+  const targetName = cleanTitle(session.name);
+  const targetCwd = session.cwd ? session.cwd.replace(/\/+$/, "") : null;
+  const matches = terminals().filter(terminal => {
+    if (terminal.state !== "live") return false;
+    const isAgy = terminal.status?.app === "antigravity" || terminal.foreground?.name === "agy";
+    if (!isAgy) return false;
+    const termTitle = cleanTitle(terminal.status?.title || terminal.title);
+    if (!termTitle || termTitle !== targetName) return false;
+    if (!targetCwd) return true;
+    const termCwd = (terminal.foreground?.cwd || terminal.cwd || "").replace(/\/+$/, "");
+    return !termCwd || termCwd === targetCwd;
+  });
+  return matches.length === 1 ? matches[0] : null;
 }
 
 async function codexSessions(scope, value) {
@@ -75,8 +109,19 @@ export async function loadSessions({ includeRemote = true, includeLocalList = tr
     if (result.code !== 0) throw new Error((result.stderr || result.stdout || "Claude session index failed").trim());
     return JSON.parse(result.stdout || "{}").sessions ?? [];
   });
+  const agy = exec("python3", [`${appHome()}/mods/session-archive/agy_sessions.py`, "--limit", String(count)], {
+    cwd: home(), timeout: 30000,
+  }).then(result => {
+    if (result.code !== 0) throw new Error((result.stderr || result.stdout || "Antigravity session index failed").trim());
+    return JSON.parse(result.stdout || "{}").sessions ?? [];
+  });
   const codex = codexSessions(archivedCodexOnly ? "archived" : "all", count);
-  const sources = [["Copilot index", index], ["Claude sessions", claude], ["Codex sessions", codex]];
+  const sources = [
+    ["Copilot index", index],
+    ["Claude sessions", claude],
+    ["Antigravity sessions", agy],
+    ["Codex sessions", codex],
+  ];
   if (includeLocalList) sources.push(["Local Copilot sessions", listed("--local")]);
   if (includeRemote) sources.push(["Remote sessions", listed("--remote")]);
   const results = await Promise.allSettled(sources.map(([, promise]) => promise));
@@ -94,12 +139,12 @@ export async function loadSessions({ includeRemote = true, includeLocalList = tr
     }
     for (const session of result.value) {
       const key = resumeId(session) || `${session.source}:${session.name}:${session.modifiedAt}`;
-      if (!byId.has(key) || new Date(session.modifiedAt ?? 0) > new Date(byId.get(key).modifiedAt ?? 0)) {
+      if (!byId.has(key) || toTimestamp(session.modifiedAt) > toTimestamp(byId.get(key).modifiedAt)) {
         byId.set(key, session);
       }
     }
   }
-  const newestFirst = (a, b) => String(b.modifiedAt).localeCompare(String(a.modifiedAt));
+  const newestFirst = (a, b) => toTimestamp(b.modifiedAt) - toTimestamp(a.modifiedAt);
   return {
     sessions: [...[...byId.values()].sort(newestFirst).slice(0, count), ...codexList].sort(newestFirst),
     warning: warnings.join(" · ") || null,
@@ -115,7 +160,7 @@ export async function openSession(session) {
     if (archivedCodex) {
       await codexSessions("restore", id);
     } else {
-      const live = liveSessions().get(id);
+      const live = liveTerminalFor(session);
       if (live) {
         run("pane.focus", { terminal: live.address });
         return true;
@@ -137,15 +182,18 @@ export async function openSession(session) {
 
 async function launchSession(session, id) {
   const codex = session.source === "codex";
+  const antigravity = session.source === "antigravity";
+  const localOnly = codex || antigravity;
   const argv = codex ? ["codex", "resume", id]
+    : antigravity ? ["agy", "--resume", id]
     : [session.source === "claude" ? "claude" : "copilot", "--resume", id];
   let folder = session.cwd || home();
-  if (codex && !await exists(folder)) folder = home();
+  if (localOnly && !await exists(folder)) folder = home();
   const allPanes = panes();
-  const space = spaces().find(candidate => (!codex || !candidate.machine) && (candidate.folder === folder
+  const space = spaces().find(candidate => (!localOnly || !candidate.machine) && (candidate.folder === folder
     || allPanes.some(pane => pane.cwd === folder && candidate.tabs.some(tab => tab.id === pane.tab))));
   if (space) {
-    run("tab.new", { space: space.id, name: session.name || "Resumed session", folder, argv, ...(codex ? { focus: true } : {}) });
+    run("tab.new", { space: space.id, name: session.name || "Resumed session", folder, argv, ...(localOnly ? { focus: true } : {}) });
     return;
   }
   run("space.new", {

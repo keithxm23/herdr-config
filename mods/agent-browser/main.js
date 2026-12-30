@@ -1,7 +1,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState } from "gpui-base";
 import { agents, checking, hc, home, layout, nextCommand, notify, readTextFile, run, shared, terminals, theme } from "herdr";
-import { liveSessions, loadSessions, openSession, resumeId, sessionAgent } from "./archive-data.js";
+import { liveSessions, liveTerminalFor, loadSessions, openSession, resumeId, sessionAgent } from "./archive-data.js";
 import { CodexUsage, isCodex, USAGE_TIP } from "./codex-usage.js";
 
 const STACK = "main";
@@ -286,7 +286,8 @@ export default class AgentBrowser extends View {
         const result = await hc(["send", "--if", "idle", a.address, "--", "/archive"]);
         if (result.code !== 0) throw new Error((result.stderr || result.stdout || "Could not open Codex’s archive confirmation").trim());
       } else {
-        await hc(["send", a.address, "--", "/exit"]);
+        const result = await hc(["send", ...(a.status === "idle" ? ["--if", "idle"] : []), a.address, "--", "/exit"]);
+        if (result.code !== 0) throw new Error((result.stderr || result.stdout || "Could not archive session").trim());
         notify({
           title: "Session archived",
           body: `${a.program?.name || "Agent"} session remains available below.`,
@@ -306,7 +307,7 @@ export default class AgentBrowser extends View {
     const live = liveSessions();
     const inactive = this.archived.filter(session => {
       const id = resumeId(session);
-      return id && (session.archived || !live.has(id));
+      return id && !session.active && (session.archived || !liveTerminalFor(session, live));
     });
     const query = this.archiveQuery.value().trim().toLowerCase();
     if (!query) return inactive;
@@ -318,6 +319,7 @@ export default class AgentBrowser extends View {
         session.branch,
         session.source,
         sessionAgent(session),
+        session.source === "antigravity" ? "agy" : null,
         resumeId(session),
       ].some(value => String(value ?? "").toLowerCase().includes(query));
     });
@@ -406,6 +408,7 @@ export default class AgentBrowser extends View {
         .gap(4).pt(10).border_t(1).border_color(t.border)
         .children(kids.map(kid => this.helperRow(t, kid)))))
       .when((a.status === "idle" && (a.app === "copilot" || a.app === "claude-code"))
+        || (a.app === "antigravity" && !a.address.includes("/") && (a.status === "idle" || a.status === "done"))
         || (codex && !a.address.includes("/") && (a.status === "idle" || a.status === "done")), el => el.child(
         h_flex().id(`archive-agent-${a.address}`).h(30).px(10).gap(7).items_center().justify_center().rounded(7)
           .bg(t.raised).text_size(12).text_color(this.archiving.has(a.address) ? t.dim : t.muted)
@@ -460,7 +463,7 @@ export default class AgentBrowser extends View {
     const live = liveSessions();
     const total = this.archived.filter(session => {
       const id = resumeId(session);
-      return id && (session.archived || !live.has(id));
+      return id && !session.active && (session.archived || !liveTerminalFor(session, live));
     }).length;
     const heading = h_flex().id("archived-agents-toggle").h(42).px(18).gap(9).items_center().rounded_t(10)
       .bg(t.surface).border_b(1).border_color(t.border).cursor_pointer()

@@ -51,11 +51,17 @@ function rows(address, mod) {
         }
       },
     }] : []),
-    ...((a.app === "copilot" || a.app === "claude-code") && a.status === "idle" ? [{
+    ...(((a.app === "copilot" || a.app === "claude-code") && a.status === "idle")
+      || (a.app === "antigravity" && !address.includes("/") && (a.status === "idle" || a.status === "done")) ? [{
       label: "Archive session",
       icon: "mods/workspace-chrome/archive.svg",
-      act: () => hc(["send", address, "--", "/exit"]).then(() => notify({ title: "Session archived", body: `The ${a.app === "claude-code" ? "Claude" : "Copilot"} session remains searchable in Session Archive.`, level: "success" }))
-        .catch((e) => notify({ title: "Archive failed", body: String(e), level: "error" })),
+      act: () => hc(["send", ...(a.status === "idle" ? ["--if", "idle"] : []), address, "--", "/exit"])
+        .then((result) => {
+          if (result.code !== 0) throw new Error((result.stderr || result.stdout || "Could not archive session").trim());
+          const label = a.app === "claude-code" ? "Claude" : a.app === "antigravity" ? "Antigravity" : "Copilot";
+          notify({ title: "Session archived", body: `The ${label} session remains searchable in Session Archive.`, level: "success" });
+        })
+        .catch((e) => notify({ title: "Archive failed", body: String(e.message ?? e), level: "error" })),
     }] : []),
     ...(!a.pinned && a.status === "idle" && !unread && a.pane ? [{ label: "Close", icon: "mods/pane/close.svg", act: () => run("pane.close", { pane: a.pane }) }] : []),
   ];

@@ -49,7 +49,7 @@ details.
   grouped in a box bordered and tinted with their space's color; spaces and the cards within them
   are ordered most recently active first. Clicking a
   card focuses that agent's transcript; **Back to chat** returns to the central transcript. Idle
-  Copilot, Claude, and local Codex sessions can be archived from their card. Codex opens its own
+  Copilot, Claude, local Codex, and local Antigravity sessions can be archived from their card. Codex opens its own
   confirmation in the transcript. A collapsible archived-agents table
   lists saved inactive sessions and offers **Unarchive** to resume them. Cards with running
   sub-agents expose an expandable helper list with live status and transcript snippets; cards with
@@ -76,20 +76,21 @@ details.
 ### Session Archive
 
 - A dedicated **Archive** space contains a searchable Session Archive browser for completed work.
-- The browser reads the local Copilot session database, local Claude Code JSONL sessions, and
-  local Codex history, including sessions archived from Codex itself. It enriches recent Copilot
-  entries with CLI metadata and includes remote Mission Control sessions when available.
+- The browser reads the local Copilot session database, local Claude Code JSONL sessions,
+  local Codex history (including sessions archived from Codex itself), and local Antigravity CLI
+  conversations. It enriches recent Copilot entries with CLI metadata and includes remote Mission
+  Control sessions when available.
 - New and existing Copilot sessions automatically enter the archive index when Copilot saves their
-  session state. Right-clicking an idle Copilot agent offers **Archive session**, which exits cleanly
+  session state. Right-clicking an idle Copilot, Claude, or local Antigravity agent offers **Archive session**, which exits cleanly
   while retaining its history.
-- Right-click a tab to archive an eligible Copilot, Claude, or local Codex session in that tab.
-  Split-pane tabs offer a separate action for each eligible session. Copilot and Claude close their
+- Right-click a tab to archive an eligible Copilot, Claude, local Codex, or local Antigravity session in that tab.
+  Split-pane tabs offer a separate action for each eligible session. Copilot, Claude, and Antigravity close their
   pane after exiting; Codex asks for confirmation in its transcript.
 - **Resume** focuses the session if it is already live in Herdr; otherwise it opens in the matching
   workspace space, or creates a project space when no match exists.
 - For an archived Codex session, **Unarchive and resume** restores it in Codex and opens it in Herdr.
-  If the original working directory is gone, Herdr opens it from your home directory.
-- Copilot and Claude sessions use their native `--resume` mechanisms. Archive and resume are state
+  If the original working directory is gone, Herdr opens local Codex and Antigravity sessions from your home directory.
+- Copilot, Claude, and Antigravity sessions use their native `--resume` mechanisms. Archive and resume are state
   transitions over agent history—not copies. No conversation data is duplicated into this
   repository.
 

@@ -2,8 +2,9 @@ export function archiveTargets(all, tab, hideNames = false) {
   const inTab = all.filter(a => a.tab === tab);
   return inTab.flatMap((a, index) => {
     const codex = a.app === "codex" && !a.address.includes("/") && (a.status === "idle" || a.status === "done");
+    const agy = a.app === "antigravity" && !a.address.includes("/") && (a.status === "idle" || a.status === "done");
     const exit = (a.app === "copilot" || a.app === "claude-code") && a.status === "idle";
-    if (!codex && !exit) return [];
+    if (!codex && !agy && !exit) return [];
     return [{
       address: a.address,
       label: inTab.length === 1 ? "Archive session" : `Archive ${index + 1}${!hideNames && (a.pane_name || a.title) ? `: ${a.pane_name || a.title}` : ""}`,
