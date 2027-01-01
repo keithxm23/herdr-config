@@ -13,12 +13,14 @@ import sys
 import tempfile
 import time
 
-AGENTS = ("codex", "claude", "copilot")
+AGENTS = ("codex", "claude", "copilot", "agy", "antigravity")
 APP_TO_PROVIDER = {
     "codex": "codex",
     "claude": "claude",
     "claude-code": "claude",
     "copilot": "copilot",
+    "agy": "agy",
+    "antigravity": "agy",
 }
 READY_STATES = ("idle", "done")
 BUSY_STATES = ("working", "blocked", "error")
@@ -263,10 +265,14 @@ def launch(args, current, prompt):
         app = (origin.get("status") or {}).get("app")
         args.provider = APP_TO_PROVIDER.get(app)
         if not args.provider:
-            raise SystemExit("Cannot identify the current provider. Specify codex, claude or copilot.")
+            raise SystemExit("Cannot identify the current provider. Specify codex, claude, copilot or agy.")
+    else:
+        args.provider = APP_TO_PROVIDER.get(args.provider, args.provider)
     if not shutil.which(args.provider):
         raise SystemExit(f"{args.provider} is unavailable on PATH")
     command = [args.provider]
+    if args.provider == "codex":
+        command.append("--no-daemon")
     if args.model:
         command += ["--model", args.model]
     if args.effort is not None:
@@ -274,7 +280,7 @@ def launch(args, current, prompt):
             command += ["-c", "model_reasoning_effort=" + json.dumps(args.effort)]
         else:
             command += ["--effort", args.effort]
-    if args.provider == "copilot":
+    if args.provider in ("copilot", "agy"):
         command.append("-i")
     message = ("Handoff from Herdr " + current + ". Use agent-handoff send --back "
                "only when asked to return results.\n\n" + prompt)
@@ -727,7 +733,7 @@ def main():
     new.add_argument("provider", nargs="?", choices=AGENTS)
     new.add_argument("--name", required=True)
     new.add_argument("--model")
-    new.add_argument("--effort", choices=["minimal", "low", "medium", "high", "xhigh", "max"])
+    new.add_argument("--effort", choices=["none", "minimal", "low", "medium", "high", "xhigh", "max"])
     worker = actions.add_parser("worker")
     worker.set_defaults(provider="codex")
     worker.add_argument("--name", required=True)

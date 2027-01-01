@@ -38,13 +38,15 @@ class HandoffTest(unittest.TestCase):
             "check files"
         )
         cases = [
-            ("worker", [], []),
+            ("worker", [], ["--no-daemon"]),
             ("worker", ["--model", "example-model", "--effort", "xhigh"],
-             ["--model", "example-model", "-c", 'model_reasoning_effort="xhigh"']),
-            ("worker", ["--model", "example-model"], ["--model", "example-model"]),
-            ("worker", ["--effort", "low"], ["-c", 'model_reasoning_effort="low"']),
-            ("new", ["codex"], []),
+             ["--no-daemon", "--model", "example-model", "-c", 'model_reasoning_effort="xhigh"']),
+            ("worker", ["--model", "example-model"], ["--no-daemon", "--model", "example-model"]),
+            ("worker", ["--effort", "low"], ["--no-daemon", "-c", 'model_reasoning_effort="low"']),
+            ("new", ["codex"], ["--no-daemon"]),
             ("new", [], []),
+            ("new", ["agy", "--effort", "high"], ["--effort", "high", "-i"]),
+            ("new", ["antigravity"], ["-i"]),
         ]
         for action, options, expected_overrides in cases:
             with self.subTest(action=action, options=options):
@@ -66,10 +68,56 @@ class HandoffTest(unittest.TestCase):
                     self.assertEqual(run.call_args.args[0][-1], "parent")
                 else:
                     self.assertEqual(command[2], "tab.new")
-                    expected_provider = options[0] if options else "claude"
+                    expected_provider = handoff.APP_TO_PROVIDER.get(options[0], options[0]) if options else "claude"
                     self.assertEqual(request["argv"], [
-                        expected_provider, "Handoff from Herdr t1. Use agent-handoff send --back "
+                        expected_provider, *expected_overrides,
+                        "Handoff from Herdr t1. Use agent-handoff send --back "
                         "only when asked to return results.\n\ncheck files"])
+
+    @patch("handoff.shutil.which", return_value=True)
+    @patch("handoff.subprocess.run")
+    @patch("handoff.hc")
+    def test_antigravity_launch_list_and_return(self, hc, run, which):
+        # Default provider detection from an Antigravity parent launches agy -i.
+        hc.return_value = {"labels": {"herdr.space": "s"}, "created_ms": 42,
+                           "status": {"app": "antigravity", "state": "done"}}
+        run.return_value = SimpleNamespace(returncode=0, stdout='{"terminal":"t4"}')
+        with patch.object(sys, "argv", ["handoff", "new", "--name", "review-plan"]), \
+                patch.dict("os.environ", HC_TERMINAL_ID="t1t"), \
+                patch("sys.stdin.read", return_value="review this"):
+            self.assertEqual(handoff.main()["address"], "t4")
+        request = json.loads(run.call_args_list[0].args[0][-1])
+        self.assertEqual(request["argv"], [
+            "agy", "-i",
+            "Handoff from Herdr t1t. Use agent-handoff send --back "
+            "only when asked to return results.\n\nreview this",
+        ])
+
+        # list includes live Antigravity sessions.
+        hc.reset_mock()
+        hc.side_effect = [
+            {"terminals": [
+                {"address": "t1t", "agent": "antigravity", "state": "live"},
+                {"address": "t6", "agent": "zsh", "state": "live"},
+            ]},
+            {"name": None, "title": "Antigravity CLI", "labels": {}},
+        ]
+        listed = list(handoff.sessions())
+        self.assertEqual(len(listed), 1)
+        self.assertEqual(listed[0]["address"], "t1t")
+
+        # Returning to an Antigravity parent in "done" state delivers directly without --if idle.
+        hc.reset_mock()
+        hc.side_effect = [
+            {"labels": {"handoff.origin": "t1t:42"}},
+            {"address": "t1t", "state": "live", "created_ms": 42,
+             "status": {"app": "antigravity", "state": "done"}},
+            {"turn": 6, "started": True},
+        ]
+        result = handoff.send(SimpleNamespace(back=True, wait_idle=0), "t1w", "review complete")
+        self.assertEqual(result["status"], "sent")
+        self.assertEqual(result["destination"], "t1t")
+        hc.assert_called_with("send", "t1t", "--", "Agent handoff:\nreview complete")
 
     @patch("handoff.time.sleep")
     @patch("handoff.hc")
